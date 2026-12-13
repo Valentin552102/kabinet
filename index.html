@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Реестр дел</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <div class="masthead__brand">
+      <span class="brand-mark">§</span>
+      <span class="brand-name">Реестр дел</span>
+    </div>
+    <nav class="sections" aria-label="Разделы">
+      <a class="sections__link" href="#/" data-view="planner">Дела на день</a>
+      <a class="sections__link" href="#/calendar" data-view="calendar">Календарь</a>
+      <a class="sections__link" href="#/agreements" data-view="agreements">Соглашения</a>
+      <a class="sections__link" href="#/requisites" data-view="requisites">Реквизиты</a>
+    </nav>
+    <nav class="daynav" aria-label="Выбор дня">
+      <button class="btn btn--ghost" id="prevDay" title="Предыдущий день" aria-label="Предыдущий день">←</button>
+      <button class="btn btn--ghost" id="todayBtn">Сегодня</button>
+      <button class="btn btn--ghost" id="nextDay" title="Следующий день" aria-label="Следующий день">→</button>
+      <label class="datepick" title="Выбрать дату">
+        <input type="date" id="datePicker" aria-label="Дата">
+      </label>
+    </nav>
+  </header>
+
+  <div id="plannerView">
+
+  <section class="dayhead">
+    <p class="dayhead__kicker" id="dayKicker">Сегодня</p>
+    <h1 class="dayhead__date" id="dayTitle">—</h1>
+  </section>
+
+  <main class="layout">
+
+    <aside class="panel panel--rings" aria-label="Выполнение за день">
+      <div class="rings" id="rings"></div>
+      <ul class="legend" id="legend"></ul>
+    </aside>
+
+    <section class="panel panel--tasks" aria-label="Задачи дня">
+      <div class="carry" id="carry" hidden></div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <input class="composer__input" id="taskInput" type="text" maxlength="300"
+               placeholder="Новая задача — например, «Подготовить отзыв по делу»" aria-label="Текст задачи">
+        <div class="composer__row">
+          <div class="prio-switch" role="radiogroup" aria-label="Приоритет" id="prioSwitch">
+            <button type="button" class="prio-opt prio-opt--urgent" data-prio="urgent" role="radio">Срочно</button>
+            <button type="button" class="prio-opt prio-opt--secondary" data-prio="secondary" role="radio">Второстепенно</button>
+            <button type="button" class="prio-opt prio-opt--later" data-prio="later" role="radio">Можно потом</button>
+          </div>
+          <div class="composer__btns">
+            <button class="btn btn--ghost" type="submit" title="Быстро добавить на этот день (Enter)">Добавить</button>
+            <button class="btn btn--primary" type="button" id="newTaskBtn" title="Задача с датой, временем и местом">＋ Новая задача</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="tasklist" id="taskList"></div>
+    </section>
+
+  </main>
+
+  <section class="progress" aria-label="Прогресс">
+    <div class="progress__head">
+      <h2 class="section-title">Прогресс</h2>
+      <p class="section-note">последние 14 дней — нажмите на день, чтобы открыть его</p>
+    </div>
+    <div class="strip" id="strip"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  </div><!-- /plannerView -->
+
+  <!-- ── Календарь на месяц ─────────────────────────────── -->
+  <div id="calendarView" hidden>
+    <section class="dayhead cal-head">
+      <div>
+        <p class="dayhead__kicker">Календарь занятости</p>
+        <h1 class="dayhead__date" id="calTitle">—</h1>
+      </div>
+      <div class="cal-tools">
+        <div class="prio-switch cal-mode" role="radiogroup" aria-label="Месяц или год">
+          <button type="button" class="prio-opt" data-mode="month" role="radio">Месяц</button>
+          <button type="button" class="prio-opt" data-mode="year" role="radio">Год</button>
+        </div>
+        <nav class="cal-nav" aria-label="Выбор периода">
+          <button class="btn btn--ghost" id="calPrev" type="button" aria-label="Назад">←</button>
+          <button class="btn btn--ghost" id="calToday" type="button">Сейчас</button>
+          <button class="btn btn--ghost" id="calNext" type="button" aria-label="Вперёд">→</button>
+        </nav>
+        <button class="btn btn--primary" id="calNewTask" type="button">＋ Новая задача</button>
+      </div>
+    </section>
+    <div class="cal-legend">
+      <span class="tag cal-tag--urgent">Срочно</span>
+      <span class="tag cal-tag--secondary">Второстепенно</span>
+      <span class="tag cal-tag--later">Можно потом</span>
+      <span class="cal-legend__note">Нажмите на день, чтобы открыть его. Время задаётся при добавлении задачи.</span>
+    </div>
+    <div class="panel cal" id="calMonth">
+      <div class="cal__wd"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span class="we">Сб</span><span class="we">Вс</span></div>
+      <div class="cal__grid" id="calGrid"></div>
+    </div>
+    <div class="year" id="calYear" hidden></div>
+    <p class="cal-total" id="calTotal"></p>
+  </div><!-- /calendarView -->
+
+  <!-- ── Регистрация соглашений ─────────────────────────── -->
+  <div id="agreementsView" hidden>
+
+    <section class="dayhead">
+      <p class="dayhead__kicker">Практика</p>
+      <h1 class="dayhead__date">Регистрация соглашений</h1>
+    </section>
+
+    <section id="agrListView" aria-label="Список соглашений">
+      <div class="agr-toolbar">
+        <a class="btn btn--primary" href="#/agreements/new" id="agrNewBtn">＋ Внести соглашение</a>
+        <input class="agr-search" id="agrSearch" type="search" placeholder="Поиск: номер, фамилия, вид дела" aria-label="Поиск по соглашениям">
+        <span class="agr-count" id="agrCount"></span>
+      </div>
+      <div class="agr-summary" id="agrSummary"></div>
+      <div class="panel agr-table-wrap">
+        <table class="agr-table">
+          <thead>
+            <tr><th>№</th><th>Дата</th><th>Доверитель</th><th>Подзащитный</th><th>Вид дела</th><th>Адвокат</th><th aria-label="Действия"></th></tr>
+          </thead>
+          <tbody id="agrRows"></tbody>
+        </table>
+        <p class="empty" id="agrEmpty" hidden>Соглашений пока нет. Нажмите «Внести соглашение».</p>
+      </div>
+    </section>
+
+    <section id="agrFormView" aria-label="Новое соглашение" hidden>
+      <form class="panel agr-form" id="agrForm" novalidate autocomplete="off">
+        <h2 class="section-title">Новое соглашение</h2>
+
+        <div class="field-grid">
+          <label class="field">
+            <span class="field__lbl">Номер соглашения</span>
+            <input class="field__input" id="fNumber" type="text" maxlength="40">
+          </label>
+          <label class="field">
+            <span class="field__lbl">Дата соглашения</span>
+            <input class="field__input" id="fDate" type="date">
+          </label>
+          <label class="field field--wide">
+            <span class="field__lbl">Фамилия адвоката</span>
+            <input class="field__input" id="fAdvocate" type="text" maxlength="80">
+          </label>
+          <label class="field field--wide">
+            <span class="field__lbl">Фамилия доверителя</span>
+            <input class="field__input" id="fClient" type="text" maxlength="80">
+          </label>
+          <div class="field field--wide">
+            <label class="field__lbl" for="fDefendant">Фамилия подзащитного</label>
+            <div class="field__row">
+              <input class="field__input" id="fDefendant" type="text" maxlength="80">
+              <button type="button" class="toggle" id="fSelf" aria-pressed="false">В отношении себя</button>
+            </div>
+            <span class="field__hint">«В отношении себя» — доверитель сам является подзащитным, его фамилия подставится в эту графу.</span>
+          </div>
+        </div>
+
+        <fieldset class="casetype">
+          <legend class="field__lbl">Какое дело</legend>
+          <div class="casetype__opts" id="fCaseType" role="radiogroup" aria-label="Вид дела"></div>
+        </fieldset>
+
+        <p class="form-error" id="agrError" role="alert" hidden></p>
+
+        <div class="agr-form__actions">
+          <a class="btn btn--ghost" href="#/agreements">Отмена</a>
+          <button type="submit" class="btn btn--primary">Сохранить соглашение</button>
+        </div>
+      </form>
+    </section>
+
+  </div><!-- /agreementsView -->
+
+  <!-- ── Реквизиты и QR-код ─────────────────────────────── -->
+  <div id="requisitesView" hidden>
+    <section class="dayhead">
+      <p class="dayhead__kicker">Оплата</p>
+      <h1 class="dayhead__date">Реквизиты счёта</h1>
+    </section>
+
+    <nav class="subtabs" aria-label="Реквизиты или QR-код">
+      <a class="subtabs__link" href="#/requisites" data-sub="data">Реквизиты</a>
+      <a class="subtabs__link" href="#/requisites/qr" data-sub="qr">QR-код для оплаты</a>
+    </nav>
+
+    <section id="reqDataView" class="req-grid">
+      <form class="panel agr-form req-form" id="reqForm" novalidate autocomplete="off">
+        <h2 class="section-title">Данные получателя</h2>
+        <div class="field-grid">
+          <label class="field field--wide"><span class="field__lbl">Получатель</span>
+            <input class="field__input" id="rName" maxlength="160" placeholder="например, Адвокатский кабинет Фамилия Имя Отчество"></label>
+          <label class="field"><span class="field__lbl">ИНН получателя</span>
+            <input class="field__input" id="rInn" inputmode="numeric" maxlength="12"></label>
+          <label class="field"><span class="field__lbl">КПП (если есть)</span>
+            <input class="field__input" id="rKpp" inputmode="numeric" maxlength="9"></label>
+          <label class="field field--wide"><span class="field__lbl">Расчётный счёт</span>
+            <input class="field__input mono" id="rAcc" inputmode="numeric" maxlength="20"></label>
+          <label class="field field--wide"><span class="field__lbl">Банк получателя</span>
+            <input class="field__input" id="rBank" maxlength="160"></label>
+          <label class="field"><span class="field__lbl">БИК</span>
+            <input class="field__input mono" id="rBic" inputmode="numeric" maxlength="9"></label>
+          <label class="field"><span class="field__lbl">Корр. счёт</span>
+            <input class="field__input mono" id="rCorr" inputmode="numeric" maxlength="20"></label>
+          <label class="field"><span class="field__lbl">ИНН банка</span>
+            <input class="field__input mono" id="rBankInn" inputmode="numeric" maxlength="10"></label>
+          <label class="field"><span class="field__lbl">КПП банка</span>
+            <input class="field__input mono" id="rBankKpp" inputmode="numeric" maxlength="9"></label>
+          <label class="field field--wide"><span class="field__lbl">Назначение платежа по умолчанию</span>
+            <input class="field__input" id="rPurpose" maxlength="210" placeholder="например, Оплата юридической помощи по соглашению. НДС не облагается"></label>
+        </div>
+        <ul class="req-checks" id="reqChecks"></ul>
+        <p class="field__hint">Сохраняется автоматически, только в этом браузере.</p>
+      </form>
+
+      <aside class="panel req-card">
+        <h2 class="section-title">Как будет отправлено</h2>
+        <pre class="req-preview" id="reqPreview"></pre>
+        <div class="req-actions">
+          <button class="btn btn--primary" type="button" id="reqCopy">Скопировать</button>
+          <button class="btn btn--ghost" type="button" id="reqShare" hidden>Отправить…</button>
+          <button class="btn btn--ghost" type="button" id="reqDownload">Скачать .txt</button>
+        </div>
+      </aside>
+    </section>
+
+    <section id="reqQrView" class="req-grid" hidden>
+      <div class="panel agr-form">
+        <h2 class="section-title">Платёж</h2>
+        <div class="field-grid">
+          <label class="field"><span class="field__lbl">Сумма, руб. (необязательно)</span>
+            <input class="field__input" id="qSum" inputmode="decimal" maxlength="15" placeholder="например, 50 000"></label>
+          <label class="field field--wide"><span class="field__lbl">Назначение платежа</span>
+            <input class="field__input" id="qPurpose" maxlength="210"></label>
+        </div>
+        <p class="field__hint">QR-код по стандарту банков России (ГОСТ Р 56042-2014): доверитель сканирует его в приложении банка — «Оплата по QR», реквизиты подставятся сами.</p>
+        <p class="form-error" id="qMissing" hidden></p>
+        <details class="req-raw"><summary>Что зашито в QR-код</summary><pre id="qRaw"></pre></details>
+      </div>
+      <aside class="panel req-card qr-card">
+        <canvas id="qrCanvas" width="10" height="10" aria-label="QR-код для оплаты"></canvas>
+        <p class="qr-caption" id="qrCaption"></p>
+        <div class="req-actions">
+          <button class="btn btn--primary" type="button" id="qrDownload">Скачать картинку</button>
+          <button class="btn btn--ghost" type="button" id="qrCopy">Скопировать</button>
+          <button class="btn btn--ghost" type="button" id="qrShare" hidden>Отправить…</button>
+        </div>
+      </aside>
+
+      <div class="panel agr-form req-bankqr">
+        <h2 class="section-title">Мой QR-код из банка</h2>
+        <p class="field__hint">Готовая картинка QR, которую выдал банк (например, из СберБанк Онлайн). Загрузите её один раз или вставьте из буфера (Ctrl+V на этой вкладке) — дальше её можно скачать, скопировать или отправить.</p>
+        <div class="bankqr">
+          <img class="bankqr__img" id="bqImg" alt="QR-код из банка" hidden>
+          <p class="empty bankqr__empty" id="bqEmpty">Картинка ещё не загружена.</p>
+          <div class="req-actions">
+            <label class="btn btn--ghost">Загрузить картинку…<input type="file" id="bqFile" accept="image/*" hidden></label>
+            <button class="btn btn--primary" id="bqDownload" type="button" disabled>Скачать</button>
+            <button class="btn btn--ghost" id="bqCopy" type="button" disabled>Скопировать</button>
+            <button class="btn btn--ghost" id="bqShare" type="button" hidden>Отправить…</button>
+            <button class="btn btn--link" id="bqRemove" type="button" hidden>Убрать картинку</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div><!-- /requisitesView -->
+
+  <footer class="footer">
+    <span>Данные хранятся только в этом браузере на этом компьютере.</span>
+    <span class="footer__actions">
+      <button class="btn btn--link" id="exportBtn">Сохранить копию</button>
+      <label class="btn btn--link">Загрузить из копии<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+    </span>
+  </footer>
+
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- ── Окно задачи: новая или изменение ───────────────────── -->
+<dialog class="task-dialog" id="taskDialog" aria-labelledby="tdTitle">
+  <form method="dialog" class="td-form" id="tdForm" novalidate autocomplete="off">
+    <h2 class="section-title" id="tdTitle">Новая задача</h2>
+    <div class="field-grid">
+      <label class="field field--wide"><span class="field__lbl">Задача</span>
+        <textarea class="field__input td-text" id="tdText" rows="2" maxlength="300" placeholder="например, Судебное заседание по делу Петрова"></textarea></label>
+      <label class="field"><span class="field__lbl">Дата</span>
+        <input class="field__input" id="tdDate" type="date" required></label>
+      <label class="field"><span class="field__lbl">Время (необязательно)</span>
+        <span class="field__row"><input class="field__input" id="tdTime" type="time">
+        <button type="button" class="btn btn--ghost td-clear" id="tdClearTime" title="Без времени">✕</button></span></label>
+      <label class="field field--wide"><span class="field__lbl">Место (необязательно)</span>
+        <input class="field__input" id="tdPlace" maxlength="160" placeholder="например, Мосгорсуд, зал 412 · СИЗО-1 · офис"></label>
+    </div>
+    <fieldset class="casetype">
+      <legend class="field__lbl">Приоритет</legend>
+      <div class="prio-switch td-prio" role="radiogroup" aria-label="Приоритет" id="tdPrio">
+        <button type="button" class="prio-opt prio-opt--urgent" data-prio="urgent" role="radio">Срочно</button>
+        <button type="button" class="prio-opt prio-opt--secondary" data-prio="secondary" role="radio">Второстепенно</button>
+        <button type="button" class="prio-opt prio-opt--later" data-prio="later" role="radio">Можно потом</button>
+      </div>
+    </fieldset>
+    <p class="form-error" id="tdError" role="alert" hidden></p>
+    <div class="agr-form__actions td-actions">
+      <button type="button" class="btn btn--link td-delete" id="tdDelete" hidden>Удалить задачу</button>
+      <button type="button" class="btn btn--ghost" id="tdCancel">Отмена</button>
+      <button type="submit" class="btn btn--primary" id="tdSave">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+<script src="agreements.js"></script>
+<script src="calendar.js"></script>
+<script src="qr.js"></script>
+<script src="config.local.js"></script>
+<script src="requisites.js"></script>
+<script src="router.js"></script>
+</body>
+</html>
