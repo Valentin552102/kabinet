@@ -66,8 +66,8 @@
           list.length ? h('span', { class: 'cal-day__cnt', text: `${nDone}/${list.length}` }) : null),
         list.slice(0, MAX).map(t => h('span', {
             class: `cal-ev cal-ev--${t.priority}${t.done ? ' is-done' : ''}`,
-            title: [t.time, t.text, t.place].filter(Boolean).join(' · ') },
-          t.time ? h('b', { text: `${t.time} ` }) : null, t.text)),
+            title: [t.time, t.text, t.place, t.hearing, t.agreementNumber && `Соглашение № ${t.agreementNumber}`].filter(Boolean).join(' · ') },
+          t.time ? h('b', { text: `${t.time} ` }) : null, t.text, t.hearing ? ` · ${t.hearing}` : null)),
         list.length > MAX ? h('span', { class: 'cal-more', text: `ещё ${list.length - MAX}` }) : null));
     }
     el.grid.replaceChildren(...nodes);

@@ -86,6 +86,8 @@
   };
   let dlgTaskId = null, dlgPrio = 'secondary';
   const setDlgPrio = p => { dlgPrio = p; dlg.prio.querySelectorAll('.prio-opt').forEach(b => b.setAttribute('aria-checked', String(b.dataset.prio === p))); };
+  const hearing = $('tdHearing');
+  const taskAgreement = $('tdAgreement');
 
   function openTaskDialog(taskId, dateKey, presetText) {
     const t = taskId ? find(taskId) : null;
@@ -95,6 +97,16 @@
     dlg.date.value = t ? t.date : (dateKey || todayKey());
     dlg.time.value = t && t.time ? t.time : '';
     dlg.place.value = t && t.place ? t.place : '';
+    hearing.value = t?.hearing || '';
+    const records = readAgreements()?.items;
+    taskAgreement.replaceChildren(h('option', { value: '' }, 'Без соглашения'),
+      ...(Array.isArray(records) ? records : []).filter(a => a?.id && a.number)
+        .map(a => h('option', { value: a.id, 'data-number': a.number }, `№ ${a.number} · ${a.client || ''}`)));
+    if (t?.agreement && ![...taskAgreement.options].some(o => o.value === t.agreement)) {
+      taskAgreement.append(h('option', { value: t.agreement, 'data-number': t.agreementNumber || '' },
+        `№ ${t.agreementNumber || '—'} · архив`));
+    }
+    taskAgreement.value = t?.agreement || '';
     setDlgPrio(t ? t.priority : state.newPrio);
     dlg.del.hidden = !t;
     dlg.error.hidden = true;
@@ -111,16 +123,19 @@
       dlg.error.textContent = 'Заполните: ' + [!text && 'текст задачи', !date && 'дату'].filter(Boolean).join(', ') + '.';
       dlg.error.hidden = false; return;
     }
-    const fields = { text, date, time: dlg.time.value || null, place: dlg.place.value.trim(), priority: dlgPrio };
+    const fields = { text, date, time: dlg.time.value || null, place: dlg.place.value.trim(), priority: dlgPrio,
+      hearing: hearing.value, agreement: taskAgreement.value, agreementNumber: taskAgreement.selectedOptions[0]?.dataset.number || '' };
     if (dlgTaskId) {
       const t = find(dlgTaskId); if (!t) return closeTaskDialog();
       const moved = t.date !== date;
       Object.assign(t, fields);
+      if (t.hearing) { t.done = t.hearing === 'Состоялось'; t.doneAt = t.done ? t.doneAt || Date.now() : null; }
       save(); closeTaskDialog();
       if (moved && document.body.dataset.view === 'planner') state.view = date;
       render(); toast(moved ? `Задача перенесена на ${parseKey(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Задача изменена');
     } else {
-      state.tasks.push({ id: uid(), ...fields, done: false, createdAt: Date.now(), doneAt: null });
+      const done = fields.hearing === 'Состоялось';
+      state.tasks.push({ id: uid(), ...fields, done, createdAt: Date.now(), doneAt: done ? Date.now() : null });
       save(); closeTaskDialog();
       if (document.body.dataset.view === 'planner') state.view = date;
       render(); toast(`Задача добавлена на ${parseKey(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${fields.time ? ', ' + fields.time : ''}`);
@@ -146,6 +161,7 @@
   function toggle(id) {
     const t = find(id); if (!t) return;
     t.done = !t.done; t.doneAt = t.done ? Date.now() : null;
+    if (t.hearing) t.hearing = t.done ? 'Состоялось' : 'Назначено';
     save(); render();
     if (t.done) { const s = dayStats(t.date); if (s.total && s.done === s.total) toast('День закрыт — все задачи выполнены'); }
   }
@@ -156,7 +172,7 @@
   }
   function moveTo(id, k) {
     const t = find(id); if (!t) return;
-    t.date = k; save(); render();
+    t.date = k; if (t.hearing && !t.done) t.hearing = 'Перенесено'; save(); render();
     toast(`Перенесено на ${parseKey(k).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`);
   }
   let lastDeleted = null;
@@ -214,9 +230,11 @@
     const text = h('span', { class: 'task__text', title: 'Двойной щелчок — изменить текст', text: t.text });
     text.addEventListener('dblclick', () => startEdit(t.id, text));
     const isPast = state.view < todayKey();
-    const meta = (t.time || t.place) ? h('div', { class: 'task__meta' },
+    const meta = (t.time || t.place || t.hearing || t.agreementNumber) ? h('div', { class: 'task__meta' },
       t.time ? h('span', { class: 'task__time', text: t.time }) : null,
-      t.place ? h('span', { class: 'task__place', text: t.place }) : null) : null;
+      t.place ? h('span', { class: 'task__place', text: t.place }) : null,
+      t.hearing ? h('span', {}, t.hearing) : null,
+      t.agreementNumber ? h('span', {}, `Соглашение № ${t.agreementNumber}`) : null) : null;
     return h('div', { class: `task task--${t.priority}${t.done ? ' is-done' : ''}` },
       h('button', { class: 'seal', type: 'button', 'aria-pressed': String(t.done),
         'aria-label': t.done ? 'Снять отметку' : 'Отметить выполненной', onclick: () => toggle(t.id) }, t.done ? '✓' : ''),
@@ -370,10 +388,12 @@
   // В копию попадают и задачи, и соглашения (раздел «Соглашения», ключ jarvis-agreements-v1)
   const AGR_KEY = 'jarvis-agreements-v1';
   const REQ_KEY = 'jarvis-requisites-v1';
+  const PRACTICE_KEY = 'jarvis-practice-v1';
   const readKey = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
   const readAgreements = () => readKey(AGR_KEY);
   function exportData() {
-    const payload = { version: 2, exportedAt: new Date().toISOString(), tasks: state.tasks, agreements: readAgreements(), requisites: readKey(REQ_KEY) };
+    const payload = { version: 3, exportedAt: new Date().toISOString(), tasks: state.tasks,
+      agreements: readAgreements(), requisites: readKey(REQ_KEY), practice: readKey(PRACTICE_KEY) };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = h('a', { href: URL.createObjectURL(blob), download: `reestr-del-${todayKey()}.json` });
     document.body.append(a); a.click(); a.remove();
@@ -390,15 +410,25 @@
         const agrCount = agr ? agr.items.length : 0;
         const curAgr = (readAgreements() || { items: [] }).items.length;
         const req = data && data.requisites && typeof data.requisites === 'object' ? data.requisites : null;
-        if (!tasks.length && !agrCount && !req) { toast('В файле нет ни задач, ни соглашений, ни реквизитов — ничего не изменено'); return; }
+        const practice = data?.practice;
+        const views = ['requests', 'incoming', 'orders', 'important'];
+        const hasPractice = practice && typeof practice === 'object' && !Array.isArray(practice)
+          && views.every(v => practice[v] === undefined || (Array.isArray(practice[v])
+            && practice[v].every(r => r && typeof r.id === 'string' && typeof r.subject === 'string'
+              && typeof r.contact === 'string' && typeof r.notes === 'string' && Number.isSafeInteger(r.number))))
+          && (practice.counters === undefined || (practice.counters && typeof practice.counters === 'object'
+            && views.every(v => practice.counters[v] === undefined || Number.isSafeInteger(practice.counters[v]))));
+        if (!tasks.length && !agrCount && !req && !hasPractice) { toast('В файле нет данных для восстановления'); return; }
         const parts = [];
         if (tasks.length) parts.push(`задачи (${state.tasks.length} → ${tasks.length})`);
         if (agrCount) parts.push(`соглашения (${curAgr} → ${agrCount})`);
         if (req) parts.push('реквизиты');
+        if (hasPractice) parts.push('реестры запросов, входящих, ордеров и личные ссылки');
         if (!confirm(`Заменить данными из копии: ${parts.join(', ')}?`)) return;
         if (tasks.length) { state.tasks = tasks; save(); render(); }
         if (agrCount) { localStorage.setItem(AGR_KEY, JSON.stringify(agr)); window.dispatchEvent(new Event('agreements:reload')); }
         if (req) { localStorage.setItem(REQ_KEY, JSON.stringify(req)); window.dispatchEvent(new Event('requisites:reload')); }
+        if (hasPractice) { localStorage.setItem(PRACTICE_KEY, JSON.stringify(practice)); window.dispatchEvent(new Event('practice:reload')); }
         toast(`Загружено: ${parts.join(', ')}`);
       } catch (e) { toast('Не удалось прочитать файл копии'); }
     };

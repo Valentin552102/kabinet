@@ -3,7 +3,9 @@
    Каждый раздел слушает событие 'route' и сам перерисовывается, когда его открыли. Подключается последним. */
 (() => {
   'use strict';
-  const VIEWS = { planner: 'plannerView', calendar: 'calendarView', agreements: 'agreementsView', requisites: 'requisitesView' };
+  const VIEWS = { planner: 'plannerView', calendar: 'calendarView', agreements: 'agreementsView',
+    requisites: 'requisitesView', updates: 'updatesView' };
+  const practice = new Set(['requests', 'incoming', 'orders', 'important']);
 
   const viewOf = hash =>
     hash.startsWith('#/calendar') ? 'calendar'
@@ -13,8 +15,10 @@
 
   function route() {
     const hash = location.hash || '#/';
-    const view = viewOf(hash);
+    const section = hash.split('/')[1];
+    const view = practice.has(section) ? section : hash === '#/updates' ? 'updates' : viewOf(hash);
     document.body.dataset.view = view;
+    document.getElementById('practiceView').hidden = !practice.has(view);
     for (const [v, id] of Object.entries(VIEWS)) {
       const node = document.getElementById(id);
       if (node) node.hidden = v !== view;

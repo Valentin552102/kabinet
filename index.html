@@ -18,7 +18,12 @@
       <a class="sections__link" href="#/" data-view="planner">Дела на день</a>
       <a class="sections__link" href="#/calendar" data-view="calendar">Календарь</a>
       <a class="sections__link" href="#/agreements" data-view="agreements">Соглашения</a>
+      <a class="sections__link" href="#/requests" data-view="requests">Запросы</a>
+      <a class="sections__link" href="#/incoming" data-view="incoming">Входящие</a>
+      <a class="sections__link" href="#/orders" data-view="orders">Ордера</a>
       <a class="sections__link" href="#/requisites" data-view="requisites">Реквизиты</a>
+      <a class="sections__link" href="#/important" data-view="important">Важное</a>
+      <a class="sections__link" href="#/updates" data-view="updates">Обновления</a>
     </nav>
     <nav class="daynav" aria-label="Выбор дня">
       <button class="btn btn--ghost" id="prevDay" title="Предыдущий день" aria-label="Предыдущий день">←</button>
@@ -157,7 +162,7 @@
             <input class="field__input" id="fAdvocate" type="text" maxlength="80">
           </label>
           <label class="field field--wide">
-            <span class="field__lbl">Фамилия доверителя</span>
+            <span class="field__lbl">ФИО доверителя</span>
             <input class="field__input" id="fClient" type="text" maxlength="80">
           </label>
           <div class="field field--wide">
@@ -170,6 +175,22 @@
           </div>
         </div>
 
+        <label class="field">
+          <span class="field__lbl">Поручение</span>
+          <input class="field__input" id="fAssignment" maxlength="240" list="assignments">
+        </label>
+        <datalist id="assignments">
+          <option value="Посещение СИЗО"></option>
+          <option value="Участие в суде первой инстанции"></option>
+          <option value="Представительство в апелляции"></option>
+          <option value="Представительство в кассации"></option>
+          <option value="Подготовка жалобы"></option>
+          <option value="Подготовка адвокатского запроса"></option>
+        </datalist>
+        <label class="field">
+          <span class="field__lbl">Согласованный гонорар, ₽</span>
+          <input class="field__input" id="fFee" inputmode="decimal" maxlength="14" placeholder="Например, 25000">
+        </label>
         <fieldset class="casetype">
           <legend class="field__lbl">Какое дело</legend>
           <div class="casetype__opts" id="fCaseType" role="radiogroup" aria-label="Вид дела"></div>
@@ -185,6 +206,14 @@
     </section>
 
   </div><!-- /agreementsView -->
+
+  <dialog class="agr-card panel" id="agrCard" aria-labelledby="agrCardTitle">
+    <header class="agr-card-head">
+      <h2 id="agrCardTitle"></h2>
+      <form method="dialog"><button class="btn btn--ghost">Закрыть</button></form>
+    </header>
+    <div id="agrCardBody"></div>
+  </dialog>
 
   <!-- ── Реквизиты и QR-код ─────────────────────────────── -->
   <div id="requisitesView" hidden>
@@ -279,6 +308,19 @@
     </section>
   </div><!-- /requisitesView -->
 
+  <section id="practiceView" hidden aria-labelledby="practiceTitle">
+    <header class="dayhead"><p class="dayhead__kicker">Практика</p><h1 class="dayhead__date" id="practiceTitle"></h1></header>
+    <div id="practiceBody"></div>
+  </section>
+  <section id="updatesView" hidden>
+    <header class="dayhead"><h1 class="dayhead__date">Обновления кабинета</h1></header>
+    <article class="panel practice-panel">
+      <h2 class="section-title">Карточка соглашения и реестры</h2>
+      <p>Кнопка «Выполненные работы» появилась в каждой строке реестра соглашений. В карточке есть вкладки оплат, расходов и документов. После подготовки акта доступен черновик заявления о судебных расходах.</p>
+      <p>Копию всех записей можно скачать через «Сохранить копию» внизу страницы.</p>
+    </article>
+  </section>
+
   <footer class="footer">
     <span>Данные хранятся только в этом браузере на этом компьютере.</span>
     <span class="footer__actions">
@@ -305,6 +347,15 @@
         <button type="button" class="btn btn--ghost td-clear" id="tdClearTime" title="Без времени">✕</button></span></label>
       <label class="field field--wide"><span class="field__lbl">Место (необязательно)</span>
         <input class="field__input" id="tdPlace" maxlength="160" placeholder="например, Мосгорсуд, зал 412 · СИЗО-1 · офис"></label>
+      <label class="field"><span class="field__lbl">Вид события</span>
+        <select class="field__input" id="tdHearing">
+          <option value="">Обычная задача</option>
+          <option value="Назначено">Заседание · назначено</option>
+          <option value="Состоялось">Заседание · состоялось</option>
+          <option value="Перенесено">Заседание · перенесено</option>
+        </select></label>
+      <label class="field"><span class="field__lbl">По соглашению</span>
+        <select class="field__input" id="tdAgreement"></select></label>
     </div>
     <fieldset class="casetype">
       <legend class="field__lbl">Приоритет</legend>
@@ -323,12 +374,14 @@
   </form>
 </dialog>
 
+<section id="agrPrint" hidden aria-label="Черновик акта"></section>
 <script src="app.js"></script>
 <script src="agreements.js"></script>
 <script src="calendar.js"></script>
 <script src="qr.js"></script>
 <script src="config.local.js"></script>
 <script src="requisites.js"></script>
+<script src="practice.js"></script>
 <script src="router.js"></script>
 </body>
 </html>
