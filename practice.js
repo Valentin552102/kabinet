@@ -24,10 +24,10 @@
   const button = (text, click, primary = false) => node('button', {
     class: 'btn btn--' + (primary ? 'primary' : 'ghost'), type: 'button', click,
   }, text);
-  const read = () => JSON.parse(localStorage.getItem(key) || '{}');
+  const read = () => JSON.parse(window.ReestrStore.getItem(key) || '{}');
   const field = (label, input) => node('label', { class: 'field' }, label, input);
   const date = () => new Date().toLocaleDateString('sv-SE');
-  const agreements = () => JSON.parse(localStorage.getItem('jarvis-agreements-v1') || '{"items":[]}').items;
+  const agreements = () => JSON.parse(window.ReestrStore.getItem('jarvis-agreements-v1') || '{"items":[]}').items;
   function httpUrl(value) {
     try { const url = new URL(value); return /^(https?):$/.test(url.protocol) && !url.username && !url.password ? url.href : null; }
     catch { return null; }
@@ -95,7 +95,8 @@
             (agreement.value && agreement.value === current?.agreement ? current.agreementNumber : '') });
         db[view] = current ? records.map(r => r.id === current.id ? value : r) : [...records, value];
         if (!current) counters[view] = next;
-        localStorage.setItem(key, JSON.stringify(db));
+        window.ReestrStore.setItem(key, JSON.stringify(db));
+        window.dispatchEvent(new Event('memory:changed'));
       } catch { error.textContent = 'Не удалось сохранить. Проверьте хранилище браузера и обновите страницу.'; return; }
       editing = null;
       render();

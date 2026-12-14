@@ -20,14 +20,17 @@
   // ── Хранение ───────────────────────────────────────
   function load() {
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+    try { saved = JSON.parse(window.ReestrStore.getItem(KEY) || 'null'); } catch (e) { saved = null; }
     // Пока в браузере ничего не сохранено — берём реквизиты из config.local.js
     const defaults = (window.REESTR_DEFAULTS && window.REESTR_DEFAULTS.requisites) || {};
     data = saved && typeof saved === 'object' ? saved : { ...defaults };
     for (const [k, node] of Object.entries(inp)) node.value = data[k] || '';
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); }
+    try {
+      window.ReestrStore.setItem(KEY, JSON.stringify(data));
+      window.dispatchEvent(new Event('memory:changed'));
+    } catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); }
   }
 
   let toastTimer = null;

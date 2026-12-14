@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход в кабинет адвоката</title>
+<link rel="stylesheet" href="style.css">
+<body class="login-page">
+  <main class="panel login-card">
+    <p class="dayhead__kicker">Кабинет адвоката</p>
+    <h1>Вход</h1>
+    <!-- login-message -->
+    <form method="post" action="/login" class="settings-form">
+      <label class="field">Логин<input class="field__input" name="login" maxlength="64" autocomplete="username" required autofocus></label>
+      <label class="field">Пароль<input class="field__input" name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      <button class="btn btn--primary">Войти</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -23,13 +23,17 @@
   const db = { items: [], lastAdvocate: '' };
   function load() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      const raw = JSON.parse(window.ReestrStore.getItem(STORE_KEY) || 'null');
       db.items = raw && Array.isArray(raw.items) ? raw.items.filter(a => a && a.id && a.number) : [];
       db.lastAdvocate = (raw && raw.lastAdvocate) || '';
     } catch (e) { db.items = []; }
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, items: db.items, lastAdvocate: db.lastAdvocate })); return true; }
+    try {
+      window.ReestrStore.setItem(STORE_KEY, JSON.stringify({ version: 1, items: db.items, lastAdvocate: db.lastAdvocate }));
+      window.dispatchEvent(new Event('memory:changed'));
+      return true;
+    }
     catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); return false; }
   }
   const uid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -142,6 +146,7 @@
 
   el.form.addEventListener('submit', e => {
     e.preventDefault();
+    load();
     if (!validate()) { (el.form.querySelector('.is-invalid') || el.number).focus(); return; }
     const a = {
       id: uid(),
@@ -168,8 +173,17 @@
   // ── Список ─────────────────────────────────────────
   function remove(id) {
     const i = db.items.findIndex(a => a.id === id); if (i < 0) return;
-    const [gone] = db.items.splice(i, 1); save(); renderList();
-    toast(`Соглашение № ${gone.number} удалено`, 'Вернуть', () => { db.items.splice(i, 0, gone); save(); renderList(); });
+    const [gone] = db.items.splice(i, 1);
+    if (!save()) { db.items.splice(i, 0, gone); return; }
+    renderList();
+    toast(`Соглашение № ${gone.number} удалено`, 'Вернуть', () => {
+      load();
+      if (db.items.some(a => a.id === gone.id || a.number.toLowerCase() === gone.number.toLowerCase())) {
+        toast('Номер уже занят. Соглашение не восстановлено.'); return;
+      }
+      db.items.splice(i, 0, gone);
+      if (save()) renderList(); else load();
+    });
   }
 
   function renderList() {
@@ -252,7 +266,7 @@
   }
   function paymentNodes(a, amount) {
     let data = window.REESTR_DEFAULTS?.requisites || {};
-    try { data = JSON.parse(localStorage.getItem('jarvis-requisites-v1') || 'null') || data; } catch { /* use defaults */ }
+    try { data = JSON.parse(window.ReestrStore.getItem('jarvis-requisites-v1') || 'null') || data; } catch { /* use defaults */ }
     const details = data.requisites || data;
     const qr = data.bankQr;
     const safeQr = typeof qr === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(qr);
@@ -296,9 +310,16 @@
     amount.required = kind !== 'work';
     const error = h('p', { class: 'form-error', role: 'alert', hidden: '' });
     const commit = patch => {
-      db.items[index] = { ...a, actPrepared: false, ...patch };
+      load();
+      const latest = db.items.findIndex(item => item.id === id);
+      if (latest < 0 || JSON.stringify(a) !== JSON.stringify(db.items[latest])) {
+        error.hidden = false;
+        error.textContent = 'Карточка изменилась в другой вкладке. Откройте её заново.';
+        return;
+      }
+      db.items[latest] = { ...a, actPrepared: false, ...patch };
       if (save()) openCard(id, section);
-      else { db.items[index] = a; error.hidden = false; error.textContent = 'Изменение не сохранено.'; }
+      else { db.items[latest] = a; error.hidden = false; error.textContent = 'Изменение не сохранено.'; }
     };
     const form = h('form', { class: 'agr-entry-form', onsubmit: event => {
       event.preventDefault();
@@ -309,7 +330,7 @@
         error.textContent = 'Укажите описание и, для оплаты или расхода, положительную сумму в рублях.';
         return;
       }
-      const row = { ...editing, kind, text, amount: value, date: date.value };
+      const row = { ...editing, id: editing?.id || uid(), kind, text, amount: value, date: date.value };
       commit({ entries: editing ? entries.map((e, i) => i === entryIndex ? row : e) : [...entries, row],
         completed: kind === 'work' ? false : a.completed });
     } },

@@ -25,8 +25,9 @@
   const state = { tasks: [], view: todayKey(), newPrio: 'secondary' };
 
   function load() {
+    state.tasks = [];
     try {
-      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      const raw = JSON.parse(window.ReestrStore.getItem(STORE_KEY) || 'null');
       if (raw && Array.isArray(raw.tasks)) {
         state.tasks = raw.tasks.filter(t => t && t.id && t.text && t.date);
         if (PRIO_IDS.includes(raw.newPrio)) state.newPrio = raw.newPrio;
@@ -34,7 +35,10 @@
     } catch (e) { /* повреждённые данные — начинаем с пустого реестра */ }
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, tasks: state.tasks, newPrio: state.newPrio })); }
+    try {
+      window.ReestrStore.setItem(STORE_KEY, JSON.stringify({ version: 1, tasks: state.tasks, newPrio: state.newPrio }));
+      window.dispatchEvent(new Event('memory:changed'));
+    }
     catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); }
     window.dispatchEvent(new Event('tasks:changed'));   // календарь перерисуется
   }
@@ -389,13 +393,23 @@
   const AGR_KEY = 'jarvis-agreements-v1';
   const REQ_KEY = 'jarvis-requisites-v1';
   const PRACTICE_KEY = 'jarvis-practice-v1';
-  const readKey = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const readKey = k => { try { return JSON.parse(window.ReestrStore.getItem(k) || 'null'); } catch (e) { return null; } };
   const readAgreements = () => readKey(AGR_KEY);
+  const snapshot = () => {
+    // Read the latest saved state, including changes made in another tab.
+    const read = key => JSON.parse(window.ReestrStore.getItem(key) || 'null');
+    const taskDb = read(STORE_KEY);
+    return { version: 3, exportedAt: new Date().toISOString(), tasks: taskDb?.tasks || [],
+      newPrio: taskDb?.newPrio, agreements: read(AGR_KEY), requisites: read(REQ_KEY), practice: read(PRACTICE_KEY),
+      appearance: read('jarvis-cabinet-appearance') };
+  };
+  window.ReestrMemory = { snapshot };
   function exportData() {
-    const payload = { version: 3, exportedAt: new Date().toISOString(), tasks: state.tasks,
-      agreements: readAgreements(), requisites: readKey(REQ_KEY), practice: readKey(PRACTICE_KEY) };
+    let payload;
+    try { payload = snapshot(); }
+    catch { toast('Не удалось прочитать данные для файла памяти'); return; }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const a = h('a', { href: URL.createObjectURL(blob), download: `reestr-del-${todayKey()}.json` });
+    const a = h('a', { href: URL.createObjectURL(blob), download: `reestr-del-memory-${todayKey()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast('Копия сохранена в папку «Загрузки»');
@@ -408,8 +422,7 @@
         const tasks = (data && Array.isArray(data.tasks) ? data.tasks : []).filter(t => t && t.id && t.text && t.date && PRIO_IDS.includes(t.priority));
         const agr = data && data.agreements && Array.isArray(data.agreements.items) ? data.agreements : null;
         const agrCount = agr ? agr.items.length : 0;
-        const curAgr = (readAgreements() || { items: [] }).items.length;
-        const req = data && data.requisites && typeof data.requisites === 'object' ? data.requisites : null;
+        const req = data?.requisites && typeof data.requisites === 'object' && !Array.isArray(data.requisites) ? data.requisites : null;
         const practice = data?.practice;
         const views = ['requests', 'incoming', 'orders', 'important'];
         const hasPractice = practice && typeof practice === 'object' && !Array.isArray(practice)
@@ -418,22 +431,95 @@
               && typeof r.contact === 'string' && typeof r.notes === 'string' && Number.isSafeInteger(r.number))))
           && (practice.counters === undefined || (practice.counters && typeof practice.counters === 'object'
             && views.every(v => practice.counters[v] === undefined || Number.isSafeInteger(practice.counters[v]))));
-        if (!tasks.length && !agrCount && !req && !hasPractice) { toast('В файле нет данных для восстановления'); return; }
-        const parts = [];
-        if (tasks.length) parts.push(`задачи (${state.tasks.length} → ${tasks.length})`);
-        if (agrCount) parts.push(`соглашения (${curAgr} → ${agrCount})`);
-        if (req) parts.push('реквизиты');
-        if (hasPractice) parts.push('реестры запросов, входящих, ордеров и личные ссылки');
-        if (!confirm(`Заменить данными из копии: ${parts.join(', ')}?`)) return;
-        if (tasks.length) { state.tasks = tasks; save(); render(); }
-        if (agrCount) { localStorage.setItem(AGR_KEY, JSON.stringify(agr)); window.dispatchEvent(new Event('agreements:reload')); }
-        if (req) { localStorage.setItem(REQ_KEY, JSON.stringify(req)); window.dispatchEvent(new Event('requisites:reload')); }
-        if (hasPractice) { localStorage.setItem(PRACTICE_KEY, JSON.stringify(practice)); window.dispatchEvent(new Event('practice:reload')); }
-        toast(`Загружено: ${parts.join(', ')}`);
-      } catch (e) { toast('Не удалось прочитать файл копии'); }
+        const appearance = data?.appearance && typeof data.appearance === 'object' && !Array.isArray(data.appearance);
+        if (!tasks.length && !agrCount && !req && !hasPractice && !appearance) { toast('В файле нет данных для восстановления'); return; }
+        const merge = (existing, incoming, key = r => r.id) => {
+          const have = new Set(existing.map(key));
+          const result = [...existing];
+          for (const record of incoming) {
+            const id = key(record);
+            if (id && !have.has(id)) { have.add(id); result.push(record); }
+          }
+          return result;
+        };
+        const current = snapshot();
+        const writes = new Map();
+        if (tasks.length) writes.set(STORE_KEY, {
+          version: 1, tasks: merge(current.tasks, tasks), newPrio: current.newPrio || data.newPrio || state.newPrio,
+        });
+        if (agrCount) {
+          const old = current.agreements || { version: 1, items: [], lastAdvocate: '' };
+          const imported = agr.items.filter(a => a && typeof a.id === 'string' && typeof a.number === 'string');
+          const restored = merge(old.items, imported);
+          const importedById = new Map(imported.map(a => [a.id, a]));
+          const entryId = e => e.id || JSON.stringify([e.kind, e.date, e.text, e.amount]);
+          const existing = old.items.map(a => {
+            const candidate = importedById.get(a.id);
+            if (!candidate || candidate.number.toLowerCase() !== a.number.toLowerCase() || !Array.isArray(candidate.entries)) return a;
+            const prior = Array.isArray(a.entries) ? a.entries : [];
+            const entries = merge(prior, candidate.entries.filter(e => e && typeof e.kind === 'string'
+              && typeof e.date === 'string' && typeof e.text === 'string' && Number.isSafeInteger(e.amount)), entryId);
+            return entries.length > prior.length ? { ...a, entries, actPrepared: false, completed: false } : a;
+          });
+          const numbers = new Set(old.items.map(a => a.number.toLowerCase()));
+          const extra = restored.slice(old.items.length).filter(a => {
+            const n = a.number.toLowerCase();
+            if (numbers.has(n)) return false;
+            numbers.add(n); return true;
+          });
+          writes.set(AGR_KEY, { ...old, items: [...existing, ...extra], lastAdvocate: old.lastAdvocate || agr.lastAdvocate || '' });
+        }
+        if (req) writes.set(REQ_KEY, { ...req, ...current.requisites });
+        if (!current.appearance && appearance) writes.set('jarvis-cabinet-appearance', data.appearance);
+        if (hasPractice) {
+          const old = current.practice || {};
+          const result = { ...old, counters: { ...old.counters } };
+          for (const v of views) {
+            const existing = old[v] || [];
+            const numbers = new Set(existing.map(r => r.number));
+            const restored = merge(existing, practice[v] || []);
+            result[v] = [...existing, ...restored.slice(existing.length).filter(r => {
+              if (numbers.has(r.number)) return false;
+              numbers.add(r.number); return true;
+            })];
+            result.counters[v] = Math.max(old.counters?.[v] || 0, practice.counters?.[v] || 0);
+          }
+          writes.set(PRACTICE_KEY, result);
+        }
+        if (!confirm('Добавить отсутствующие соглашения и записи из файла памяти? Текущие данные сохранятся. Недостающие работы, оплаты и расходы появятся в карточках.')) return;
+        const originals = new Map();
+        try {
+          for (const [key, value] of writes) {
+            originals.set(key, window.ReestrStore.getItem(key));
+            window.ReestrStore.setItem(key, JSON.stringify(value));
+          }
+        } catch (error) {
+          for (const [key, value] of originals) {
+            if (value === null) window.ReestrStore.removeItem(key);
+            else window.ReestrStore.setItem(key, value);
+          }
+          throw error;
+        }
+        reloadMemory();
+        window.dispatchEvent(new Event('memory:changed'));
+        toast('Файл памяти обработан. Существующие записи сохранены.');
+      } catch (e) { toast('Не удалось восстановить данные из файла памяти'); }
     };
     reader.readAsText(file, 'utf-8');
   }
+
+  function reloadMemory() {
+    load();
+    render();
+    for (const event of ['tasks:changed','agreements:reload','requisites:reload','practice:reload','appearance:reload']) {
+      window.dispatchEvent(new Event(event));
+    }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === null || [STORE_KEY, AGR_KEY, REQ_KEY, PRACTICE_KEY, 'jarvis-cabinet-appearance'].includes(event.key)) {
+      reloadMemory();
+    }
+  });
 
   function render() {
     renderHeader(); renderCarry(); renderList(); renderRings(); renderProgress();

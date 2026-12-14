@@ -3,6 +3,10 @@ config.local.js
 
 # Резервные копии данных из браузера (в них фамилии доверителей)
 reestr-del-*.json
+*.sqlite*
+*.db
+*.db-*
+__pycache__/
 
 # Служебное
 .DS_Store

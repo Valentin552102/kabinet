@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Реестр дел</title>
 <link rel="stylesheet" href="style.css">
+<script id="accountContext" type="application/json">null</script>
+<script src="settings.js"></script>
 </head>
 <body>
 <div class="page">
@@ -24,6 +27,8 @@
       <a class="sections__link" href="#/requisites" data-view="requisites">Реквизиты</a>
       <a class="sections__link" href="#/important" data-view="important">Важное</a>
       <a class="sections__link" href="#/updates" data-view="updates">Обновления</a>
+      <a class="sections__link" href="#/settings" data-view="settings">Настройки</a>
+      <a class="sections__link" href="#/security" data-view="security">Безопасность</a>
     </nav>
     <nav class="daynav" aria-label="Выбор дня">
       <button class="btn btn--ghost" id="prevDay" title="Предыдущий день" aria-label="Предыдущий день">←</button>
@@ -321,11 +326,86 @@
     </article>
   </section>
 
+  <section id="settingsView" hidden aria-labelledby="settingsTitle">
+    <header class="dayhead"><p class="dayhead__kicker">Персонализация</p><h1 class="dayhead__date" id="settingsTitle">Настройки</h1></header>
+    <div class="settings-grid">
+      <section class="panel practice-panel">
+        <h2 class="section-title">Внешний вид</h2>
+        <form id="appearance" class="settings-form">
+          <fieldset><legend>Тема</legend>
+            <div class="theme-picker">
+              <label><input type="radio" name="theme" value="light"><span>Дневная</span></label>
+              <label><input type="radio" name="theme" value="dark"><span>Ночная</span></label>
+              <label><input type="radio" name="theme" value="system"><span>Как в системе</span></label>
+            </div>
+          </fieldset>
+          <div class="practice-grid">
+            <label class="field">Цвет текста<select name="ink" class="field__input">
+              <option value="default">По умолчанию</option><option value="graphite">Графит</option>
+              <option value="navy">Синий</option><option value="forest">Зелёный</option>
+              <option value="plum">Сливовый</option><option value="custom">Свой цвет</option>
+            </select></label>
+            <label class="field" id="customInkField" hidden>Свой цвет<input id="customInk" name="customInk" type="color" value="#23334d"></label>
+            <label class="field">Акцент<select name="accent" class="field__input">
+              <option value="sage">Шалфей</option><option value="brass">Латунь</option><option value="blue">Кобальт</option>
+            </select></label>
+            <label class="field">Размер текста<select name="scale" class="field__input">
+              <option value="normal">Стандартный</option><option value="large">Крупный</option><option value="xl">Очень крупный</option>
+            </select></label>
+            <label class="field">Плотность<select name="density" class="field__input">
+              <option value="normal">Удобная</option><option value="compact">Компактная</option>
+            </select></label>
+          </div>
+          <p id="appearanceStatus" role="status"></p>
+          <button type="button" id="resetAppearance" class="btn btn--ghost">Сбросить оформление</button>
+        </form>
+      </section>
+      <aside class="panel practice-panel settings-preview" aria-label="Предпросмотр оформления">
+        <p class="dayhead__kicker">Предпросмотр</p>
+        <h2 class="section-title">Рабочая папка</h2>
+        <p>Соглашения, заседания и расходы.</p>
+        <span class="sample-accent">Акцент интерфейса</span>
+      </aside>
+    </div>
+  </section>
+  <section id="securityView" hidden aria-labelledby="securityTitle">
+    <header class="dayhead"><p class="dayhead__kicker">Управление доступом</p><h1 class="dayhead__date" id="securityTitle">Безопасность</h1></header>
+    <section class="panel practice-panel">
+      <p id="accountInfo"></p>
+      <p id="accountMessage" role="status"></p>
+      <form method="post" action="/logout" id="logoutForm" hidden><input type="hidden" name="csrf"><button class="btn btn--ghost">Выйти из аккаунта</button></form>
+      <details id="passwordChange" hidden>
+        <summary>Сменить пароль</summary>
+        <form id="passwordForm" class="practice-grid">
+          <label class="field">Текущий пароль<input class="field__input" name="old" type="password" autocomplete="current-password" maxlength="128" required></label>
+          <label class="field">Новый пароль<input class="field__input" name="new" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+          <button class="btn btn--primary">Сменить пароль</button>
+        </form>
+      </details>
+    </section>
+    <section id="accessAdmin" class="panel practice-panel" hidden>
+      <h2 class="section-title">Выданные доступы</h2>
+      <form id="accessForm" class="practice-grid">
+        <label class="field">Имя адвоката<input class="field__input" name="name" maxlength="100" required></label>
+        <label class="field">Логин<input class="field__input" name="login" minlength="3" maxlength="64" autocomplete="off" required></label>
+        <label class="field">Стартовый пароль<input class="field__input" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+        <label class="field">Срок доступа<select class="field__input" name="days">
+          <option value="7">7 дней</option><option value="30">30 дней</option><option value="365">365 дней</option>
+        </select></label>
+        <button class="btn btn--primary">Выдать доступ</button>
+      </form>
+      <div id="accessList" class="practice-records"></div>
+    </section>
+  </section>
+
   <footer class="footer">
-    <span>Данные хранятся только в этом браузере на этом компьютере.</span>
+    <span id="memoryStatus" role="status">Записи сохраняются в этом браузере.</span>
+    <span id="serverSaveStatus" role="status"></span>
+    <button class="btn btn--link" id="serverSaveRetry" hidden>Повторить запись</button>
     <span class="footer__actions">
-      <button class="btn btn--link" id="exportBtn">Сохранить копию</button>
-      <label class="btn btn--link">Загрузить из копии<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+      <button class="btn btn--link" id="exportBtn">Скачать файл памяти</button>
+      <label class="btn btn--link">Восстановить из файла<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+      <button class="btn btn--link" id="memoryConnect" hidden>Настроить автозапись файла</button>
     </span>
   </footer>
 
@@ -376,12 +456,14 @@
 
 <section id="agrPrint" hidden aria-label="Черновик акта"></section>
 <script src="app.js"></script>
+<script src="memory.js"></script>
 <script src="agreements.js"></script>
 <script src="calendar.js"></script>
 <script src="qr.js"></script>
 <script src="config.local.js"></script>
 <script src="requisites.js"></script>
 <script src="practice.js"></script>
+<script src="account-ui.js"></script>
 <script src="router.js"></script>
 </body>
 </html>

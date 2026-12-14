@@ -29,7 +29,7 @@
 
   const now = new Date();
   let saved = 'month';
-  try { saved = localStorage.getItem(MODE_KEY) || 'month'; } catch (e) { /* без хранилища — месяц */ }
+  try { saved = window.ReestrStore.getItem(MODE_KEY) || 'month'; } catch (e) { /* без хранилища — месяц */ }
   const cal = { mode: saved === 'year' ? 'year' : 'month', y: now.getFullYear(), m: now.getMonth() };
 
   const tasks = () => (window.ReestrTasks ? window.ReestrTasks.all() : []);
@@ -116,7 +116,7 @@
   }
   function setMode(mode) {
     cal.mode = mode;
-    try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* не страшно */ }
+    try { window.ReestrStore.setItem(MODE_KEY, mode); } catch (e) { /* не страшно */ }
     render();
   }
   function shift(dir) {
