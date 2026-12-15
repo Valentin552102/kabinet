@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Реестр дел</title>
+<title>Кабинет адвоката</title>
+<link rel="icon" type="image/png" href="brand-mark.png">
+<link rel="apple-touch-icon" href="kabinet-192.png">
+<link rel="manifest" href="kabinet.webmanifest">
 <link rel="stylesheet" href="style.css">
 <script id="accountContext" type="application/json">null</script>
 <script src="settings.js"></script>
@@ -14,9 +17,10 @@
 
   <header class="masthead">
     <div class="masthead__brand">
-      <span class="brand-mark">§</span>
-      <span class="brand-name">Реестр дел</span>
+      <img class="brand-logo" src="brand-mark.png" width="38" height="38" alt="">
+      <span class="brand-name">Кабинет адвоката</span>
     </div>
+    <button class="btn btn--primary quick-trigger" type="button" id="quickOpen">＋ Добавить</button>
     <nav class="sections" aria-label="Разделы">
       <a class="sections__link" href="#/" data-view="planner">Дела на день</a>
       <a class="sections__link" href="#/calendar" data-view="calendar">Календарь</a>
@@ -24,11 +28,16 @@
       <a class="sections__link" href="#/requests" data-view="requests">Запросы</a>
       <a class="sections__link" href="#/incoming" data-view="incoming">Входящие</a>
       <a class="sections__link" href="#/orders" data-view="orders">Ордера</a>
+      <a class="sections__link" href="#/templates" data-view="templates">Бланки документов</a>
       <a class="sections__link" href="#/requisites" data-view="requisites">Реквизиты</a>
       <a class="sections__link" href="#/important" data-view="important">Важное</a>
       <a class="sections__link" href="#/updates" data-view="updates">Обновления</a>
       <a class="sections__link" href="#/settings" data-view="settings">Настройки</a>
       <a class="sections__link" href="#/security" data-view="security">Безопасность</a>
+      <details class="nav-more" id="navMore" hidden>
+        <summary>Ещё</summary>
+        <div id="navMoreLinks" class="nav-more__links"></div>
+      </details>
     </nav>
     <nav class="daynav" aria-label="Выбор дня">
       <button class="btn btn--ghost" id="prevDay" title="Предыдущий день" aria-label="Предыдущий день">←</button>
@@ -39,6 +48,11 @@
       </label>
     </nav>
   </header>
+  <aside class="panel reminder-banner" id="reminderBanner" hidden aria-labelledby="reminderTitle">
+    <div><strong id="reminderTitle">Напоминание</strong><p id="reminderText" role="status"></p></div>
+    <button class="btn btn--ghost" type="button" id="reminderOpen">Открыть день</button>
+    <button class="btn btn--ghost" type="button" id="reminderDismiss">Скрыть</button>
+  </aside>
 
   <div id="plannerView">
 
@@ -46,6 +60,7 @@
     <p class="dayhead__kicker" id="dayKicker">Сегодня</p>
     <h1 class="dayhead__date" id="dayTitle">—</h1>
   </section>
+  <section id="todayOverview" class="today-overview" aria-label="Обзор практики"></section>
 
   <main class="layout">
 
@@ -138,6 +153,35 @@
         <span class="agr-count" id="agrCount"></span>
       </div>
       <div class="agr-summary" id="agrSummary"></div>
+      <details class="panel practice-panel" id="agrStatistics">
+        <summary>Статистика по видам дел</summary>
+        <form class="practice-grid" id="agrReportForm">
+          <label class="field">Период
+            <select class="field__input" id="agrReportMode">
+              <option value="year">Календарный год</option>
+              <option value="range">Свой период</option>
+            </select>
+          </label>
+          <label class="field" id="agrReportYearField">Год
+            <input class="field__input" id="agrReportYear" type="number" min="1900" max="9999" step="1" required>
+          </label>
+          <label class="field" id="agrReportFromField" hidden>С даты
+            <input class="field__input" id="agrReportFrom" type="date" disabled required>
+          </label>
+          <label class="field" id="agrReportToField" hidden>По дату
+            <input class="field__input" id="agrReportTo" type="date" disabled required>
+          </label>
+          <label class="field">Вид дела
+            <select class="field__input" id="agrReportCategory"><option value="">Все виды</option></select>
+          </label>
+          <div class="field--wide">
+            <p class="agr-meta">Подсчёт по дате соглашения.</p>
+            <div class="agr-summary" id="agrReportCounts" aria-live="polite"></div>
+            <p class="form-error" id="agrReportError" role="alert"></p>
+            <button type="submit" class="btn btn--primary">Скачать статистику в Word</button>
+          </div>
+        </form>
+      </details>
       <div class="panel agr-table-wrap">
         <table class="agr-table">
           <thead>
@@ -163,8 +207,8 @@
             <input class="field__input" id="fDate" type="date">
           </label>
           <label class="field field--wide">
-            <span class="field__lbl">Фамилия адвоката</span>
-            <input class="field__input" id="fAdvocate" type="text" maxlength="80">
+            <span class="field__lbl">ФИО адвоката</span>
+            <input class="field__input" id="fAdvocate" type="text" maxlength="160">
           </label>
           <label class="field field--wide">
             <span class="field__lbl">ФИО доверителя</span>
@@ -215,6 +259,7 @@
   <dialog class="agr-card panel" id="agrCard" aria-labelledby="agrCardTitle">
     <header class="agr-card-head">
       <h2 id="agrCardTitle"></h2>
+      <button class="btn btn--ghost" id="agrQuickOpen" type="button">＋ Быстрая запись</button>
       <form method="dialog"><button class="btn btn--ghost">Закрыть</button></form>
     </header>
     <div id="agrCardBody"></div>
@@ -238,6 +283,8 @@
         <div class="field-grid">
           <label class="field field--wide"><span class="field__lbl">Получатель</span>
             <input class="field__input" id="rName" maxlength="160" placeholder="например, Адвокатский кабинет Фамилия Имя Отчество"></label>
+          <label class="field field--wide"><span class="field__lbl">ФИО адвоката для документов</span>
+            <input class="field__input" id="rAdvocate" maxlength="160" autocomplete="name"></label>
           <label class="field"><span class="field__lbl">ИНН получателя</span>
             <input class="field__input" id="rInn" inputmode="numeric" maxlength="12"></label>
           <label class="field"><span class="field__lbl">КПП (если есть)</span>
@@ -267,6 +314,8 @@
         <div class="req-actions">
           <button class="btn btn--primary" type="button" id="reqCopy">Скопировать</button>
           <button class="btn btn--ghost" type="button" id="reqShare" hidden>Отправить…</button>
+          <button class="btn btn--ghost" type="button" id="reqJpg">Скачать JPG</button>
+          <button class="btn btn--ghost" type="button" id="reqPdf">Скачать PDF</button>
           <button class="btn btn--ghost" type="button" id="reqDownload">Скачать .txt</button>
         </div>
       </aside>
@@ -289,7 +338,8 @@
         <canvas id="qrCanvas" width="10" height="10" aria-label="QR-код для оплаты"></canvas>
         <p class="qr-caption" id="qrCaption"></p>
         <div class="req-actions">
-          <button class="btn btn--primary" type="button" id="qrDownload">Скачать картинку</button>
+          <button class="btn btn--primary" type="button" id="qrDownload" disabled>Скачать JPG</button>
+          <button class="btn btn--ghost" type="button" id="qrPdf" disabled>Скачать PDF</button>
           <button class="btn btn--ghost" type="button" id="qrCopy">Скопировать</button>
           <button class="btn btn--ghost" type="button" id="qrShare" hidden>Отправить…</button>
         </div>
@@ -303,7 +353,8 @@
           <p class="empty bankqr__empty" id="bqEmpty">Картинка ещё не загружена.</p>
           <div class="req-actions">
             <label class="btn btn--ghost">Загрузить картинку…<input type="file" id="bqFile" accept="image/*" hidden></label>
-            <button class="btn btn--primary" id="bqDownload" type="button" disabled>Скачать</button>
+            <button class="btn btn--primary" id="bqDownload" type="button" disabled>Скачать JPG</button>
+            <button class="btn btn--ghost" id="bqPdf" type="button" disabled>Скачать PDF</button>
             <button class="btn btn--ghost" id="bqCopy" type="button" disabled>Скопировать</button>
             <button class="btn btn--ghost" id="bqShare" type="button" hidden>Отправить…</button>
             <button class="btn btn--link" id="bqRemove" type="button" hidden>Убрать картинку</button>
@@ -315,7 +366,14 @@
 
   <section id="practiceView" hidden aria-labelledby="practiceTitle">
     <header class="dayhead"><p class="dayhead__kicker">Практика</p><h1 class="dayhead__date" id="practiceTitle"></h1></header>
+    <div id="orderBatches" hidden></div>
     <div id="practiceBody"></div>
+  </section>
+  <section id="templatesView" hidden aria-labelledby="templatesTitle">
+    <header class="dayhead"><h1 class="dayhead__date" id="templatesTitle">Бланки документов</h1></header>
+    <p>Добавьте метки в свой бланк Word и загрузите файл .docx. Метки подставляются при скачивании документа. Примеры и список меток доступны ниже.</p>
+    <p class="agr-meta" id="formStatus" role="status"></p>
+    <div id="formTemplates"></div>
   </section>
   <section id="updatesView" hidden>
     <header class="dayhead"><h1 class="dayhead__date">Обновления кабинета</h1></header>
@@ -332,6 +390,16 @@
       <section class="panel practice-panel">
         <h2 class="section-title">Внешний вид</h2>
         <form id="appearance" class="settings-form">
+          <fieldset><legend>Дизайн кабинета</legend>
+            <div class="design-picker">
+              <button type="button" data-design-choice="light" class="design-choice"><span class="design-swatch design-swatch--light" aria-hidden="true"><i></i><i></i><i></i></span><strong>Светлый реестр</strong><small>Белый фон и чёткие списки</small></button>
+              <button type="button" data-design-choice="bureau" class="design-choice"><span class="design-swatch design-swatch--bureau" aria-hidden="true"><i></i><i></i><i></i></span><strong>Бюро</strong><small>Бумага и строгая типографика</small></button>
+              <button type="button" data-design-choice="night" class="design-choice"><span class="design-swatch design-swatch--night" aria-hidden="true"><i></i><i></i><i></i></span><strong>Ночная практика</strong><small>Графит и бирюзовый акцент</small></button>
+              <button type="button" data-design-choice="steps" class="design-choice"><span class="design-swatch design-swatch--steps" aria-hidden="true"><i></i><i></i><i></i></span><strong>Дело по шагам</strong><small>Этапы соглашения и журнал</small></button>
+            </div>
+            <button type="button" id="applyDesign" class="btn btn--primary" hidden>Применить дизайн</button>
+            <button type="button" id="cancelDesign" class="btn btn--ghost" hidden>Отменить предпросмотр</button>
+          </fieldset>
           <fieldset><legend>Тема</legend>
             <div class="theme-picker">
               <label><input type="radio" name="theme" value="light"><span>Дневная</span></label>
@@ -347,7 +415,7 @@
             </select></label>
             <label class="field" id="customInkField" hidden>Свой цвет<input id="customInk" name="customInk" type="color" value="#23334d"></label>
             <label class="field">Акцент<select name="accent" class="field__input">
-              <option value="sage">Шалфей</option><option value="brass">Латунь</option><option value="blue">Кобальт</option>
+              <option value="auto">Из дизайна</option><option value="sage">Шалфей</option><option value="brass">Латунь</option><option value="blue">Кобальт</option><option value="cyan">Бирюза</option>
             </select></label>
             <label class="field">Размер текста<select name="scale" class="field__input">
               <option value="normal">Стандартный</option><option value="large">Крупный</option><option value="xl">Очень крупный</option>
@@ -367,6 +435,40 @@
         <span class="sample-accent">Акцент интерфейса</span>
       </aside>
     </div>
+    <section class="panel practice-panel" aria-labelledby="navSettingsTitle">
+      <h2 class="section-title" id="navSettingsTitle">Панель вкладок</h2>
+      <p>Закрепите до трёх разделов. Остальные доступны в меню «Ещё».</p>
+      <ol id="navPinned" class="nav-settings-list" aria-label="Закреплённые разделы"></ol>
+      <div class="practice-grid">
+        <label class="field">Доступные разделы<select id="navAvailable" class="field__input"></select></label>
+        <button class="btn btn--primary" type="button" id="navPin">Закрепить</button>
+      </div>
+      <p id="navSettingsStatus" role="status"></p>
+      <button class="btn btn--ghost" type="button" id="navReset">Вернуть стандартные вкладки</button>
+    </section>
+    <section class="panel practice-panel" aria-labelledby="soundsTitle">
+      <h2 class="section-title" id="soundsTitle">Звуки и напоминания</h2>
+      <form class="settings-form" id="soundSettings">
+        <div class="practice-grid">
+          <label class="field">Звук выполнения задачи<select name="completionSound" class="field__input">
+            <option value="off">Без звука</option><option value="soft">Мягкий пинг</option><option value="chime">Две ноты</option>
+          </select></label>
+          <button type="button" class="btn btn--ghost" data-preview-sound="completionSound">Прослушать выполнение</button>
+          <label class="field">Звук напоминания<select name="reminderSound" class="field__input">
+            <option value="off">Без звука</option><option value="alert">Тройной сигнал</option><option value="bell">Колокольчик</option>
+          </select></label>
+          <button type="button" class="btn btn--ghost" data-preview-sound="reminderSound">Прослушать напоминание</button>
+          <label class="field">Напоминать о задаче с временем<select name="reminderLead" class="field__input">
+            <option value="off">Не напоминать</option><option value="0">В назначенное время</option>
+            <option value="5">За 5 минут</option><option value="15">За 15 минут</option>
+            <option value="30">За 30 минут</option><option value="60">За час</option>
+          </select></label>
+          <label class="field">Громкость<input name="soundVolume" type="range" min="0" max="100" step="5"></label>
+        </div>
+        <p class="agr-meta">Напоминания работают, пока кабинет открыт. Для звука после открытия сначала нажмите любую кнопку или проверьте сигнал здесь.</p>
+        <p class="form-error" id="soundStatus" role="status" hidden></p>
+      </form>
+    </section>
   </section>
   <section id="securityView" hidden aria-labelledby="securityTitle">
     <header class="dayhead"><p class="dayhead__kicker">Управление доступом</p><h1 class="dayhead__date" id="securityTitle">Безопасность</h1></header>
@@ -430,6 +532,7 @@
       <label class="field"><span class="field__lbl">Вид события</span>
         <select class="field__input" id="tdHearing">
           <option value="">Обычная задача</option>
+          <option value="deadline">Срок</option>
           <option value="Назначено">Заседание · назначено</option>
           <option value="Состоялось">Заседание · состоялось</option>
           <option value="Перенесено">Заседание · перенесено</option>
@@ -454,15 +557,35 @@
   </form>
 </dialog>
 
-<section id="agrPrint" hidden aria-label="Черновик акта"></section>
+<section id="agrPrint" hidden aria-label="Документ для печати"></section>
+<dialog class="task-dialog" id="quickDialog" aria-labelledby="quickTitle">
+  <form class="td-form" id="quickForm">
+    <h2 class="section-title" id="quickTitle">Быстрое добавление</h2>
+    <label class="field">Что добавить<select name="kind" class="field__input">
+      <option value="task">Задачу</option><option value="hearing">Судебное заседание</option>
+      <option value="deadline">Срок</option><option value="work">Выполненную работу</option><option value="expense">Расход</option>
+    </select></label>
+    <label class="field">Соглашение<select name="agreement" id="quickAgreement" class="field__input"></select></label>
+    <label class="field">Короткое описание<input name="description" class="field__input" maxlength="240" placeholder="Например, заседание завтра в 15:00"></label>
+    <p id="quickHint" class="agr-meta"></p>
+    <p id="quickError" class="form-error" role="alert" hidden></p>
+    <div class="agr-form__actions">
+      <button type="button" class="btn btn--ghost" id="quickClose">Отмена</button>
+      <button type="submit" class="btn btn--primary">Открыть черновик</button>
+    </div>
+  </form>
+</dialog>
 <script src="app.js"></script>
 <script src="memory.js"></script>
+<script src="docx.js"></script>
+<script src="forms.js"></script>
 <script src="agreements.js"></script>
 <script src="calendar.js"></script>
 <script src="qr.js"></script>
 <script src="config.local.js"></script>
 <script src="requisites.js"></script>
 <script src="practice.js"></script>
+<script src="order-batches.js"></script>
 <script src="account-ui.js"></script>
 <script src="router.js"></script>
 </body>

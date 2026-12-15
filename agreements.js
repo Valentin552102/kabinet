@@ -8,6 +8,7 @@
     { id: 'criminal', label: 'Уголовное' },
     { id: 'civil',    label: 'Гражданское' },
     { id: 'admin',    label: 'Административное' },
+    { id: 'arbitration', label: 'Арбитражное' },
     { id: 'single',   label: 'Разовый выход' },
     { id: 'sizo',     label: 'Посещение СИЗО' },
     { id: 'court',    label: 'Участие в суде' },
@@ -116,7 +117,10 @@
     el.number.placeholder = next ? `например, ${next}` : 'например, 1/2026';
     el.number.value = next;
     el.date.value = todayKey();
-    el.advocate.value = db.lastAdvocate;
+    let requisites = window.REESTR_DEFAULTS?.requisites;
+    try { requisites = JSON.parse(window.ReestrStore.getItem('jarvis-requisites-v1') || 'null') || requisites; }
+    catch { /* use defaults */ }
+    el.advocate.value = requisites?.advocate || db.lastAdvocate;
     setTimeout(() => el.number.focus(), 0);
   }
 
@@ -216,7 +220,74 @@
         h('button', { class: 'icon-btn', type: 'button', title: 'Удалить', 'aria-label': `Удалить соглашение № ${a.number}`,
           onclick: () => remove(a.id) }, '✕'))
     )));
+    renderReport();
   }
+  const report = {
+    form: $('agrReportForm'), mode: $('agrReportMode'), year: $('agrReportYear'),
+    from: $('agrReportFrom'), to: $('agrReportTo'), category: $('agrReportCategory'),
+    counts: $('agrReportCounts'), error: $('agrReportError'),
+  };
+  const reportTypes = [...CASE_TYPES, { id: 'unclassified', label: 'Без указанного вида' }];
+  const caseOptions = types => types.map(type => h('option', { value: type.id }, type.label));
+  report.category.append(...caseOptions(reportTypes));
+  report.year.value = todayKey().slice(0, 4);
+  report.from.value = report.year.value + '-01-01';
+  report.to.value = todayKey();
+
+  function reportData() {
+    const annual = report.mode.value === 'year';
+    const from = annual ? report.year.value + '-01-01' : report.from.value;
+    const to = annual ? report.year.value + '-12-31' : report.to.value;
+    if ((annual && !report.year.validity.valid) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return null;
+    const groups = reportTypes.filter(type => !report.category.value || type.id === report.category.value)
+      .map(type => ({ ...type, items: [] }));
+    const byId = new Map(groups.map(group => [group.id, group]));
+    const records = db.items.filter(a => a.date >= from && a.date <= to)
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.number).localeCompare(String(b.number), 'ru', { numeric: true }));
+    for (const a of records) {
+      const id = CASE_TYPES.some(type => type.id === a.caseType) ? a.caseType : 'unclassified';
+      byId.get(id)?.items.push(a);
+    }
+    return { from, to, groups, total: groups.reduce((sum, group) => sum + group.items.length, 0) };
+  }
+
+  function renderReport() {
+    const annual = report.mode.value === 'year';
+    for (const [field, hidden] of [[report.year, !annual], [report.from, annual], [report.to, annual]]) {
+      field.closest('label').hidden = hidden;
+      field.disabled = hidden;
+    }
+    const data = reportData();
+    report.error.textContent = data ? '' : 'Укажите действительный год или даты начала и окончания в правильном порядке.';
+    report.form.querySelector('button').disabled = !data;
+    report.counts.replaceChildren(...(data ? [
+      h('strong', {}, 'Всего — ' + data.total),
+      ...data.groups.map(group => h('span', { class: 'tag type--' + group.id }, group.label,
+        h('span', { class: 'n' }, String(group.items.length)))),
+    ] : []));
+  }
+  report.form.addEventListener('input', renderReport);
+  report.form.addEventListener('submit', event => {
+    event.preventDefault();
+    load();
+    renderReport();
+    const data = reportData();
+    if (!data) return;
+    const blocks = [
+      { kind: 'title', text: 'Статистика по реестру соглашений' },
+      { text: `Период с ${ruDate(data.from)} по ${ruDate(data.to)} включительно. Всего соглашений — ${data.total}.` },
+      { kind: 'heading', text: 'Количество по видам дел' },
+      ...data.groups.map(group => ({ text: group.label + ' — ' + group.items.length })),
+      ...data.groups.filter(group => group.items.length).flatMap(group => [
+        { kind: 'heading', text: group.label },
+        ...group.items.map(a => ({ text: `№ ${a.number} от ${ruDate(a.date)}` })),
+      ]),
+    ];
+    window.ReestrWord.download(window.ReestrWord.create(blocks),
+      `Статистика соглашений ${ruDate(data.from)} — ${ruDate(data.to)}.docx`);
+  });
+
   const card = $('agrCard');
   const printArea = $('agrPrint');
   const labels = { work: 'Работа', expense: 'Расход', payment: 'Оплата' };
@@ -240,21 +311,67 @@
       entries.filter(e => e.kind === kind && condition(e)).reduce((acc, e) => acc + e.amount, 0);
     return { paid: sum('payment'), expenses: sum('expense'), reimbursed: sum('expense', e => e.reimbursed) };
   }
-  function actNodes(a) {
-    const t = totals(a);
+  const actTitle = a => `Акт выполненных работ по соглашению № ${a.number} от ${ruDate(a.date)}`;
+  const actWork = entries => entries.filter(e => e.kind !== 'payment').map((e, i) =>
+    `${i + 1}. ${ruDate(e.date)} — ${e.text}${e.kind === 'expense' ?
+      `, расход ${money(e.amount)} (${e.reimbursed ? 'возмещён' : 'к возмещению'})` : ''}`);
+  function actBlocks(a, work, t) {
     return [
-      h('h1', {}, `Черновик акта по соглашению № ${a.number}`),
-      h('p', {}, `Дата соглашения — ${ruDate(a.date)}. Доверитель — ${a.client}. Адвокат — ${a.advocate}.`),
-      h('p', {}, `Поручение — ${a.assignment || 'не указано'}.`),
-      h('h2', {}, 'Выполненные работы и расходы'),
-      h('ul', {}, ...entriesOf(a).filter(e => e.kind !== 'payment').map(e => h('li', {},
-        `${ruDate(e.date)} · ${labels[e.kind]} · ${e.text}${e.kind === 'expense' ? ' · ' + money(e.amount) + (e.reimbursed ? ' · возмещён' : ' · к возмещению') : ''}`))),
-      h('p', {}, `Гонорар — ${Number.isSafeInteger(a.fee) ? money(a.fee) : 'не указан'}. Получено в счёт гонорара — ${money(t.paid)}.`),
-      h('p', {}, `Расходы — ${money(t.expenses)}. Возмещено — ${money(t.reimbursed)}. Остаток — ${money(t.expenses - t.reimbursed)}.`),
-      h('p', {}, 'Подписи сторон: __________________________')];
+      { kind: 'title', text: actTitle(a) },
+      { text: `Доверитель — ${a.client}` },
+      { text: `Адвокат — ${a.advocate}` },
+      { text: `Поручение — ${a.assignment || 'не указано'}` },
+      { kind: 'heading', text: 'Выполненные работы и расходы' },
+      ...work.map(text => ({ text })),
+      { text: `Гонорар — ${Number.isSafeInteger(a.fee) ? money(a.fee) : 'не указан'}. Получено в счёт гонорара — ${money(t.paid)}.` },
+      { text: `Расходы — ${money(t.expenses)}. Возмещено — ${money(t.reimbursed)}. К возмещению — ${money(t.expenses - t.reimbursed)}.` },
+      { kind: 'signatures', text: 'Адвокат ____________________    Доверитель ____________________' }];
   }
-  async function printDocument(a, nodes, section) {
-    printArea.replaceChildren(...nodes);
+  const actNodes = blocks => blocks.map(({ kind, text }) =>
+    h(kind === 'title' ? 'h1' : kind === 'heading' ? 'h2' : 'p', { class: kind ? `act-${kind}` : '' }, text));
+  function documentFilename(label, a) {
+    const number = String(a.number).replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 60);
+    return `${label} ${number || 'без номера'} от ${ruDate(a.date)}`;
+  }
+  function agreementFields(a) {
+    return {
+      AGREEMENT_NUMBER: a.number, AGREEMENT_DATE: ruDate(a.date), ADVOCATE: a.advocate,
+      CLIENT: a.client, DEFENDANT: a.self ? a.client : a.defendant, CASE_TYPE: typeLabel(a.caseType),
+      ASSIGNMENT: a.assignment, FEE: Number.isSafeInteger(a.fee) ? money(a.fee) : '',
+    };
+  }
+  function actFields(a, work, t) {
+    return { ...agreementFields(a), ACT_TITLE: actTitle(a), WORKS: work.join('\n'),
+      PAID: money(t.paid), EXPENSES: money(t.expenses), REIMBURSED: money(t.reimbursed),
+      OUTSTANDING: money(t.expenses - t.reimbursed) };
+  }
+  function templateButton(label, kind, fields, name) {
+    return h('button', { type: 'button', class: 'btn btn--primary', onclick: async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await window.ReestrForms.exportForm(kind, [fields], name); }
+      catch (error) { toast(error instanceof Error ? error.message : 'Не удалось подготовить документ Word'); }
+      finally { button.disabled = false; }
+    } }, label);
+  }
+  async function copyAct(blocks, fallback, message) {
+    const text = blocks.map(block => block.text).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      fallback.hidden = true;
+      message.textContent = 'Текст акта скопирован.';
+    } catch {
+      fallback.value = text;
+      fallback.hidden = false;
+      fallback.focus();
+      fallback.select();
+      message.textContent = 'Текст выделен. Нажмите Ctrl+C или выберите «Копировать».';
+    }
+  }
+  async function printDocument(a, nodes, section, { branded = true, title = '' } = {}) {
+    const originalTitle = document.title;
+    printArea.replaceChildren(...(branded ? [h('img', { class: 'print-brand', src: 'brand-mark.png', alt: 'Кабинет адвоката' })] : []), ...nodes);
+    if (title) document.title = title;
     card.close();
     document.body.classList.add('printing-agreement');
     printArea.hidden = false;
@@ -262,7 +379,13 @@
       await Promise.allSettled([...printArea.querySelectorAll('img')].map(image => image.decode()));
       window.print();
     }
-    finally { printArea.hidden = true; printArea.replaceChildren(); document.body.classList.remove('printing-agreement'); openCard(a.id, section); }
+    finally {
+      document.title = originalTitle;
+      printArea.hidden = true;
+      printArea.replaceChildren();
+      document.body.classList.remove('printing-agreement');
+      openCard(a.id, section);
+    }
   }
   function paymentNodes(a, amount) {
     let data = window.REESTR_DEFAULTS?.requisites || {};
@@ -287,10 +410,11 @@
       h('p', {}, 'Приложения: соглашение, акт и документы об оплате — сверить и перечислить.'),
       h('p', {}, 'Дата _____________    Подпись _____________')];
   }
-  function openCard(id, section = 'overview', entryIndex = -1) {
+  function openCard(id, section = 'overview', entryIndex = -1, draft = {}) {
     const index = db.items.findIndex(a => a.id === id);
     if (index < 0) return;
     const a = db.items[index];
+    card.dataset.agreement = a.id;
     const entries = entriesOf(a);
     const body = $('agrCardBody');
     $('agrCardTitle').textContent = `Соглашение № ${a.number}`;
@@ -305,6 +429,9 @@
       description.value = editing.text;
       date.value = editing.date;
       amount.value = String(editing.amount / 100);
+    } else {
+      description.value = draft.text || '';
+      date.value = draft.date || todayKey();
     }
     amountLabel.hidden = kind === 'work';
     amount.required = kind !== 'work';
@@ -346,8 +473,11 @@
     const assignment = h('input', { class: 'field__input', maxlength: '240', list: 'assignments', value: a.assignment || '' });
     const fee = h('input', { class: 'field__input', inputmode: 'decimal', maxlength: '14',
       value: Number.isSafeInteger(a.fee) ? String(a.fee / 100) : '' });
+    const category = h('select', { class: 'field__input', required: '' },
+      h('option', { value: '' }, 'Выберите вид дела'), ...caseOptions(CASE_TYPES));
+    category.value = CASE_TYPES.some(type => type.id === a.caseType) ? a.caseType : '';
     const terms = h('details', {},
-      h('summary', {}, 'Уточнить поручение и гонорар'),
+      h('summary', {}, 'Уточнить поручение, гонорар и вид дела'),
       h('form', { class: 'agr-entry-form', onsubmit: event => {
         event.preventDefault();
         const value = toKopecks(fee.value);
@@ -356,10 +486,13 @@
           fee.reportValidity();
           return;
         }
-        commit({ assignment: assignment.value.trim(), fee: value, completed: false });
+        const changedTerms = assignment.value.trim() !== (a.assignment || '') || value !== (a.fee ?? null);
+        commit({ assignment: assignment.value.trim(), fee: value, caseType: category.value,
+          completed: changedTerms ? false : a.completed, actPrepared: changedTerms ? false : a.actPrepared });
       } },
       h('label', { class: 'field field--wide' }, 'Поручение', assignment),
       h('label', { class: 'field' }, 'Гонорар, ₽', fee),
+      h('label', { class: 'field' }, 'Вид дела', category),
       h('button', { type: 'submit', class: 'btn btn--ghost' }, 'Сохранить условия')));
     fee.addEventListener('input', () => fee.setCustomValidity(''));
     const tabs = h('nav', { class: 'agr-tabs', 'aria-label': 'Разделы соглашения' },
@@ -428,19 +561,56 @@
       h('label', { class: 'field' }, 'Сумма к взысканию, ₽', claim),
       h('button', { type: 'submit', class: 'btn btn--primary' }, 'Печать черновика заявления')));
     [court, caseNumber].forEach(field => field.addEventListener('input', () => claim.setCustomValidity('')));
+    const work = actWork(entries);
+    const blocks = actBlocks(a, work, t);
+    const actName = documentFilename('Акт выполненных работ по соглашению', a);
+    const hasActTemplate = window.ReestrForms.hasTemplate('act');
+    const copyFallback = h('textarea', { class: 'field__input', 'aria-label': 'Текст акта для копирования', rows: '8', readonly: '', hidden: '' });
+    const copyMessage = h('p', { class: 'agr-meta', role: 'status' });
     const documentPane = h('div', {},
+      h('h3', {}, 'Соглашение'),
+      window.ReestrForms.hasTemplate('agreement') ?
+        templateButton('Скачать соглашение в Word', 'agreement', agreementFields(a), documentFilename('Соглашение', a)) :
+        h('a', { href: '#/templates', onclick: () => card.close() }, 'Загрузить бланк соглашения'),
+      h('h3', {}, 'Акт выполненных работ'),
       !a.completed || !hasWork ? h('p', {}, 'Добавьте работу и отметьте поручение исполненным, чтобы сформировать акт.') :
-        !a.actPrepared ? h('button', { class: 'btn btn--primary', type: 'button', onclick: () => commit({ actPrepared: true }) }, 'Сформировать черновик акта') :
-          h('div', { class: 'agr-document-preview' }, ...actNodes(a),
-            h('button', { class: 'btn btn--primary', type: 'button', onclick: () => printDocument(a, actNodes(a), 'documents') }, 'Распечатать акт или сохранить PDF'),
+        !a.actPrepared ? h('button', { class: 'btn btn--primary', type: 'button', onclick: () => commit({ actPrepared: true }) }, 'Сформировать акт выполненных работ') :
+          h('div', {},
+            h('div', { class: 'agr-buttons act-actions' },
+              hasActTemplate ? templateButton('Скачать Word на бланке', 'act', actFields(a, work, t), actName) :
+                h('button', { class: 'btn btn--primary', type: 'button',
+                  onclick: () => window.ReestrWord.download(window.ReestrWord.create(blocks), actName + '.docx') }, 'Скачать Word'),
+              h('button', { class: 'btn btn--ghost', type: 'button',
+                onclick: () => printDocument(a, actNodes(blocks), 'documents', { branded: false, title: actName }) },
+              hasActTemplate ? 'PDF стандартной формы' : 'Сохранить PDF'),
+              h('button', { class: 'btn btn--ghost', type: 'button', onclick: () => copyAct(blocks, copyFallback, copyMessage) }, 'Скопировать текст')),
+            hasActTemplate ? h('p', { class: 'agr-meta' }, 'Чтобы получить PDF на Вашем бланке, откройте скачанный файл в Word и сохраните его как PDF.') :
+              h('a', { href: '#/templates', onclick: () => card.close() }, 'Загрузить бланк акта'),
+            copyMessage, copyFallback,
+            h('div', { class: 'agr-document-preview' }, ...actNodes(blocks)),
             courtForm));
     body.replaceChildren(
       h('p', { class: 'agr-meta' }, `${ruDate(a.date)} · ${a.client} · ${typeLabel(a.caseType)} · ${a.completed ? 'Исполнено' : 'В работе'}`),
+      h('ol', { class: 'agreement-steps', 'aria-label': 'Этапы соглашения' },
+        h('li', { class: 'step-done' }, 'Соглашение'),
+        h('li', { class: a.completed ? 'step-done' : 'step-current', ...(a.completed ? {} : { 'aria-current': 'step' }) }, 'Работы'),
+        h('li', { class: a.actPrepared ? 'step-done' : a.completed ? 'step-current' : '', ...(a.completed && !a.actPrepared ? { 'aria-current': 'step' } : {}) }, 'Акт'),
+        h('li', { class: a.actPrepared ? 'step-current' : '', ...(a.actPrepared ? { 'aria-current': 'step' } : {}) }, 'Заявление')),
       tabs,
       section === 'overview' ? overview : section === 'documents' ? documentPane : journal,
       section === 'payment' ? receipt : null);
     if (!card.open) card.showModal();
+    if (draft.text || draft.date) description.focus();
   }
+
+  window.ReestrAgreements = {
+    openDraft(draft) {
+      load();
+      if (!db.items.some(a => a.id === draft.agreement)) return false;
+      openCard(draft.agreement, draft.kind, -1, draft);
+      return true;
+    },
+  };
 
   el.search.addEventListener('input', renderList);
 

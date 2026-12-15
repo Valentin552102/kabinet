@@ -4,7 +4,8 @@
 (() => {
   'use strict';
   const VIEWS = { planner: 'plannerView', calendar: 'calendarView', agreements: 'agreementsView',
-    requisites: 'requisitesView', updates: 'updatesView', settings: 'settingsView', security: 'securityView' };
+    requisites: 'requisitesView', updates: 'updatesView', settings: 'settingsView', security: 'securityView',
+    templates: 'templatesView' };
   const practice = new Set(['requests', 'incoming', 'orders', 'important']);
 
   const viewOf = hash =>
@@ -16,7 +17,7 @@
   function route() {
     const hash = location.hash || '#/';
     const section = hash.split('/')[1];
-    const view = practice.has(section) || ['updates', 'settings', 'security'].includes(section) ? section : viewOf(hash);
+    const view = practice.has(section) || ['updates', 'settings', 'security', 'templates'].includes(section) ? section : viewOf(hash);
     document.body.dataset.view = view;
     document.getElementById('practiceView').hidden = !practice.has(view);
     for (const [v, id] of Object.entries(VIEWS)) {

@@ -39,8 +39,9 @@
       window.ReestrStore.setItem(STORE_KEY, JSON.stringify({ version: 1, tasks: state.tasks, newPrio: state.newPrio }));
       window.dispatchEvent(new Event('memory:changed'));
     }
-    catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); }
+    catch (e) { toast('Не удалось сохранить: хранилище браузера недоступно'); return false; }
     window.dispatchEvent(new Event('tasks:changed'));   // календарь перерисуется
+    return true;
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -93,15 +94,15 @@
   const hearing = $('tdHearing');
   const taskAgreement = $('tdAgreement');
 
-  function openTaskDialog(taskId, dateKey, presetText) {
+  function openTaskDialog(taskId, dateKey, presetText, draft = {}) {
     const t = taskId ? find(taskId) : null;
     dlgTaskId = t ? t.id : null;
     dlg.title.textContent = t ? 'Изменить задачу' : 'Новая задача';
     dlg.text.value = t ? t.text : (presetText || '');
     dlg.date.value = t ? t.date : (dateKey || todayKey());
-    dlg.time.value = t && t.time ? t.time : '';
+    dlg.time.value = t?.time || draft.time || '';
     dlg.place.value = t && t.place ? t.place : '';
-    hearing.value = t?.hearing || '';
+    hearing.value = t?.deadline || draft.kind === 'deadline' ? 'deadline' : t?.hearing || (draft.kind === 'hearing' ? 'Назначено' : '');
     const records = readAgreements()?.items;
     taskAgreement.replaceChildren(h('option', { value: '' }, 'Без соглашения'),
       ...(Array.isArray(records) ? records : []).filter(a => a?.id && a.number)
@@ -110,8 +111,8 @@
       taskAgreement.append(h('option', { value: t.agreement, 'data-number': t.agreementNumber || '' },
         `№ ${t.agreementNumber || '—'} · архив`));
     }
-    taskAgreement.value = t?.agreement || '';
-    setDlgPrio(t ? t.priority : state.newPrio);
+    taskAgreement.value = t?.agreement || draft.agreement || '';
+    setDlgPrio(t ? t.priority : draft.kind === 'deadline' ? 'urgent' : state.newPrio);
     dlg.del.hidden = !t;
     dlg.error.hidden = true;
     dlg.text.classList.remove('is-invalid'); dlg.date.classList.remove('is-invalid');
@@ -127,14 +128,19 @@
       dlg.error.textContent = 'Заполните: ' + [!text && 'текст задачи', !date && 'дату'].filter(Boolean).join(', ') + '.';
       dlg.error.hidden = false; return;
     }
+    const deadline = hearing.value === 'deadline';
     const fields = { text, date, time: dlg.time.value || null, place: dlg.place.value.trim(), priority: dlgPrio,
-      hearing: hearing.value, agreement: taskAgreement.value, agreementNumber: taskAgreement.selectedOptions[0]?.dataset.number || '' };
+      deadline, hearing: deadline ? '' : hearing.value, agreement: taskAgreement.value,
+      agreementNumber: taskAgreement.selectedOptions[0]?.dataset.number || '' };
     if (dlgTaskId) {
       const t = find(dlgTaskId); if (!t) return closeTaskDialog();
       const moved = t.date !== date;
+      const before = { ...t };
       Object.assign(t, fields);
       if (t.hearing) { t.done = t.hearing === 'Состоялось'; t.doneAt = t.done ? t.doneAt || Date.now() : null; }
-      save(); closeTaskDialog();
+      if (!save()) { Object.assign(t, before); return; }
+      if (!before.done && t.done) void window.ReestrSound.complete();
+      closeTaskDialog();
       if (moved && document.body.dataset.view === 'planner') state.view = date;
       render(); toast(moved ? `Задача перенесена на ${parseKey(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Задача изменена');
     } else {
@@ -159,15 +165,22 @@
     all: () => state.tasks.slice(),
     openNew: dateKey => openTaskDialog(null, dateKey),
     openEdit: id => openTaskDialog(id),
+    openDraft: draft => openTaskDialog(null, draft.date, draft.text, draft),
     openDay: k => { state.view = k; render(); },
   };
   const find = id => state.tasks.find(t => t.id === id);
   function toggle(id) {
     const t = find(id); if (!t) return;
+    const before = { done: t.done, doneAt: t.doneAt, hearing: t.hearing };
     t.done = !t.done; t.doneAt = t.done ? Date.now() : null;
     if (t.hearing) t.hearing = t.done ? 'Состоялось' : 'Назначено';
-    save(); render();
-    if (t.done) { const s = dayStats(t.date); if (s.total && s.done === s.total) toast('День закрыт — все задачи выполнены'); }
+    if (!save()) { Object.assign(t, before); return; }
+    render();
+    if (t.done) {
+      void window.ReestrSound.complete();
+      const s = dayStats(t.date);
+      if (s.total && s.done === s.total) toast('День закрыт — все задачи выполнены');
+    }
   }
   function cyclePriority(id) {
     const t = find(id); if (!t) return;
@@ -234,10 +247,13 @@
     const text = h('span', { class: 'task__text', title: 'Двойной щелчок — изменить текст', text: t.text });
     text.addEventListener('dblclick', () => startEdit(t.id, text));
     const isPast = state.view < todayKey();
-    const meta = (t.time || t.place || t.hearing || t.agreementNumber) ? h('div', { class: 'task__meta' },
+    const remaining = t.deadline ? Math.round((Date.parse(t.date) - Date.parse(todayKey())) / 86400000) : 0;
+    const countdown = remaining < 0 ? `Просрочено на ${-remaining} дн.` : remaining === 0 ? 'Срок сегодня' : `До срока ${remaining} дн.`;
+    const meta = (t.time || t.place || t.hearing || t.agreementNumber || t.deadline) ? h('div', { class: 'task__meta' },
       t.time ? h('span', { class: 'task__time', text: t.time }) : null,
       t.place ? h('span', { class: 'task__place', text: t.place }) : null,
       t.hearing ? h('span', {}, t.hearing) : null,
+      t.deadline ? h('span', { class: 'deadline-chip' }, t.done ? 'Срок закрыт' : countdown) : null,
       t.agreementNumber ? h('span', {}, `Соглашение № ${t.agreementNumber}`) : null) : null;
     return h('div', { class: `task task--${t.priority}${t.done ? ' is-done' : ''}` },
       h('button', { class: 'seal', type: 'button', 'aria-pressed': String(t.done),
@@ -484,9 +500,20 @@
             })];
             result.counters[v] = Math.max(old.counters?.[v] || 0, practice.counters?.[v] || 0);
           }
+          if (Array.isArray(practice.orderBatches)) {
+            result.orderBatches = window.ReestrOrderBatches.restore(old.orderBatches || [], practice.orderBatches);
+          }
+          if (practice.templates && typeof practice.templates === 'object') {
+            const templates = { ...old.templates };
+            for (const kind of window.ReestrForms.kinds) {
+              const candidate = practice.templates[kind];
+              if (!templates[kind] && window.ReestrForms.validTemplate(candidate)) templates[kind] = candidate;
+            }
+            result.templates = templates;
+          }
           writes.set(PRACTICE_KEY, result);
         }
-        if (!confirm('Добавить отсутствующие соглашения и записи из файла памяти? Текущие данные сохранятся. Недостающие работы, оплаты и расходы появятся в карточках.')) return;
+        if (!confirm('Добавить отсутствующие записи, пачки ордеров и бланки из файла памяти? Текущие данные сохранятся.')) return;
         const originals = new Map();
         try {
           for (const [key, value] of writes) {
@@ -548,6 +575,138 @@
   $('newTaskBtn').addEventListener('click', () => { openTaskDialog(null, state.view, el.input.value.trim()); el.input.value = ''; });
   $('exportBtn').addEventListener('click', exportData);
   $('importFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) importData(f); e.target.value = ''; });
+
+  const quick = $('quickDialog'), quickForm = $('quickForm'), quickError = $('quickError');
+  const agreementCard = $('agrCard');
+  function openQuick(preselected = '') {
+    quickForm.reset();
+    quickError.hidden = true;
+    const records = readAgreements()?.items;
+    const options = (Array.isArray(records) ? records : []).filter(a => a?.id && a.number)
+      .map(a => new Option(`№ ${a.number} · ${a.client || ''}`, a.id));
+    const select = quickForm.elements.agreement;
+    select.replaceChildren(new Option('Без соглашения', ''), ...options);
+    if (options.some(option => option.value === preselected)) {
+      select.value = preselected;
+      quickForm.elements.kind.value = 'work';
+    }
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'местное время';
+    $('quickHint').textContent = `Проверьте распознанную дату и время перед сохранением. Часовой пояс — ${zone}.`;
+    quick.showModal();
+  }
+  function parseDraftDate(text) {
+    const today = new Date();
+    const days = { 'воскресенье':0, 'понедельник':1, 'вторник':2, 'среду':3,
+      'четверг':4, 'пятницу':5, 'субботу':6 };
+    const mentions = [...text.toLowerCase().matchAll(/(?:^|\s)(сегодня|завтра|послезавтра|в\s+(?:воскресенье|понедельник|вторник|среду|четверг|пятницу|субботу))(?=$|[\s,.!?])/g)];
+    let date = '';
+    if (mentions.length === 1) {
+      const token = mentions[0][1];
+      const offset = token === 'сегодня' ? 0 : token === 'завтра' ? 1 : token === 'послезавтра' ? 2 :
+        (days[token.replace(/^в\s+/, '')] - today.getDay() + 7) % 7 || 7;
+      date = addDays(keyOf(today), offset);
+    }
+    const times = [...text.matchAll(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s,.!?])/g)];
+    return { date, time: times.length === 1 ? `${times[0][1].padStart(2, '0')}:${times[0][2]}` : '' };
+  }
+  $('quickOpen').addEventListener('click', () => openQuick());
+  $('agrQuickOpen').addEventListener('click', () => openQuick(agreementCard.dataset.agreement));
+  $('quickClose').addEventListener('click', () => quick.close());
+  quickForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const { kind, agreement, description } = Object.fromEntries(new FormData(quickForm));
+    const linked = kind === 'work' || kind === 'expense';
+    if (linked && !agreement) {
+      quickError.textContent = 'Для работы или расхода выберите соглашение.';
+      quickError.hidden = false;
+      quickForm.elements.agreement.focus();
+      return;
+    }
+    const draft = { kind, agreement, text: description.trim(), ...parseDraftDate(description) };
+    if (linked) {
+      if (!window.ReestrAgreements.openDraft(draft)) {
+        quickError.textContent = 'Соглашение недоступно. Откройте список заново.';
+        quickError.hidden = false;
+        return;
+      }
+      quick.close();
+      agreementCard.querySelector('.agr-entry-form input[required]:not([type=date])')?.focus();
+    } else {
+      quick.close();
+      if (agreementCard.open) agreementCard.close();
+      window.ReestrTasks.openDraft(draft);
+    }
+  });
+
+  function renderOverview() {
+    const today = todayKey();
+    const hearings = state.tasks.filter(t => t.hearing && !t.done && t.date >= today);
+    const overdue = state.tasks.filter(t => !t.done && t.date < today);
+    const rows = readAgreements()?.items;
+    const acts = (Array.isArray(rows) ? rows : []).filter(a => a?.completed && !a.actPrepared);
+    $('todayOverview').replaceChildren(
+      h('a', { href: '#/calendar' }, h('strong', {}, String(hearings.length)), h('span', {}, 'Ближайшие заседания')),
+      h('a', { href: '#/', onclick: event => { event.preventDefault(); window.ReestrTasks.openDay(today); $('carry').scrollIntoView(); } },
+        h('strong', {}, String(overdue.length)), h('span', {}, 'Просроченные задачи')),
+      h('a', { href: '#/agreements' }, h('strong', {}, String(acts.length)), h('span', {}, 'Акты к подготовке')));
+  }
+  window.addEventListener('memory:changed', renderOverview);
+  window.addEventListener('route', event => { if (event.detail.view === 'planner') renderOverview(); });
+  window.addEventListener('storage', renderOverview);
+
+  const reminderBanner = $('reminderBanner');
+  const reminderKey = 'jarvis-reminders-seen:' + (window.ReestrAccount?.account.id || 'desktop');
+  const seenReminders = new Map();
+  let reminderDate = '';
+  let scannedAt = Date.now() - 15_000;
+  $('reminderDismiss').addEventListener('click', () => { reminderBanner.hidden = true; });
+  $('reminderOpen').addEventListener('click', () => {
+    window.ReestrTasks.openDay(reminderDate);
+    location.hash = '#/';
+    reminderBanner.hidden = true;
+  });
+  function checkReminders() {
+    const now = Date.now();
+    const previous = Math.max(now - 5 * 60_000, Math.min(scannedAt, now - 1));
+    scannedAt = now;
+    const lead = window.ReestrSound.lead();
+    if (lead === null) return;
+    try {
+      for (const [id, at] of JSON.parse(localStorage.getItem(reminderKey) || '[]')) {
+        if (typeof id === 'string' && Number.isFinite(at)) seenReminders.set(id, at);
+      }
+    } catch { /* use the current tab's deduplication */ }
+    for (const [id, at] of seenReminders) {
+      if (at < now - 7 * 86400_000) seenReminders.delete(id);
+    }
+    const due = [];
+    for (const task of state.tasks) {
+      if (task.done || !/^\d{4}-\d{2}-\d{2}$/.test(task.date) || !/^\d{2}:\d{2}$/.test(task.time || '')) continue;
+      const scheduled = Date.parse(`${task.date}T${task.time}`);
+      const at = scheduled - lead * 60_000;
+      const key = `${task.id}|${task.date}|${task.time}|${lead}`;
+      if (at > previous && at <= now && !seenReminders.has(key)) {
+        due.push(task);
+        seenReminders.set(key, now);
+      }
+    }
+    if (!due.length) return;
+    try { localStorage.setItem(reminderKey, JSON.stringify([...seenReminders].slice(-2048))); } catch { /* tab state still works */ }
+    due.sort((a,b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+    reminderDate = due[0].date;
+    $('reminderText').textContent = due.length === 1 ? `${due[0].time} · ${due[0].text}` :
+      `${due.length} событий. Ближайшее в ${due[0].time} · ${due[0].text}`;
+    reminderBanner.hidden = false;
+    void window.ReestrSound.remind();
+  }
+  setInterval(checkReminders, 8_000);
+  window.addEventListener('focus', checkReminders);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+  window.addEventListener('reminders:changed', () => {
+    scannedAt = Date.now() - 1_000;
+    if (window.ReestrSound.lead() === null) reminderBanner.hidden = true;
+    else checkReminders();
+  });
 
   // Если страница открыта с вечера — после полуночи «Сегодня» сдвинется само
   let lastToday = todayKey();

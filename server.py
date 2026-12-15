@@ -19,7 +19,8 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = set("""style.css app.js agreements.js calendar.js qr.js requisites.js
-                router.js practice.js memory.js settings.js account-ui.js""".split())
+                router.js practice.js order-batches.js memory.js settings.js account-ui.js docx.js forms.js
+                brand-mark.png kabinet-192.png kabinet-512.png kabinet.webmanifest""".split())
 KEYS = {"jarvis-todo-v1", "jarvis-agreements-v1", "jarvis-requisites-v1",
         "jarvis-practice-v1", "jarvis-cabinet-appearance", "jarvis-cal-mode"}
 LIMIT = 6 * 1024 * 1024
@@ -139,8 +140,11 @@ class CabinetHandler(BaseHTTPRequestHandler):
         self.reply(code, json.dumps(body, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
     def file(self, name):
-        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        self.reply(200, (ROOT / name).read_bytes(), kind + "; charset=utf-8")
+        kind = "application/manifest+json" if name.endswith(".webmanifest") else mimetypes.guess_type(name)[0]
+        kind = kind or "application/octet-stream"
+        if kind.startswith("text/") or kind in ("application/javascript", "application/manifest+json"):
+            kind += "; charset=utf-8"
+        self.reply(200, (ROOT / name).read_bytes(), kind)
 
     def read_body(self, limit, media):
         if self.headers.get_content_type() != media:

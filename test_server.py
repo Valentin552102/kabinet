@@ -2,6 +2,7 @@ import http.client
 import json
 from pathlib import Path
 import re
+import struct
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,16 @@ import server
 
 
 class AccountFlow(unittest.TestCase):
+    def test_application_icons(self):
+        manifest = json.loads((server.ROOT / "kabinet.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["short_name"], "Кабинет")
+        for icon in manifest["icons"]:
+            self.assertIn(icon["src"], server.ASSETS)
+            content = (server.ROOT / icon["src"]).read_bytes()
+            self.assertEqual(content[:8], b"\x89PNG\r\n\x1a\n")
+            width, height = struct.unpack(">II", content[16:24])
+            self.assertEqual(icon["sizes"], f"{width}x{height}")
+
     def test_activation_isolation_conflicts_and_revocation(self):
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "test.sqlite3"
@@ -65,6 +76,7 @@ class AccountFlow(unittest.TestCase):
 
         self.assertEqual(call("GET", "/")[0], 303)
         self.assertEqual(call("GET", "/config.local.js")[0], 404)
+        self.assertEqual(call("GET", "/kabinet.webmanifest")[0], 200)
         admin = login("admin")
         admin_csrf = context(admin)["csrf"]
         for user in ("first", "second"):

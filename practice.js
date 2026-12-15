@@ -35,7 +35,8 @@
 
   function printOrder(item) {
     const print = document.getElementById('agrPrint');
-    print.replaceChildren(node('h1', {}, 'Карточка ордера · черновик'),
+    print.replaceChildren(node('img', { class: 'print-brand', src: 'brand-mark.png', alt: 'Кабинет адвоката' }),
+      node('h1', {}, 'Карточка ордера · черновик'),
       node('p', {}, `Внутренний № ${item.number} · ${item.date}`),
       node('p', {}, `Соглашение ${item.agreementNumber || 'не указано'}`),
       node('p', {}, item.subject), node('p', {}, item.contact),
@@ -123,7 +124,7 @@
     }
     search.addEventListener('input', showResults);
     body.replaceChildren(node('div', { class: 'panel practice-panel' },
-      node('h2', { class: 'section-title' }, item ? 'Редактирование' : link ? 'Добавить ссылку' : 'Новая запись'),
+      node('h2', { class: 'section-title' }, item ? 'Редактирование' : link ? 'Добавить ссылку' : view === 'orders' ? 'Карточки ордеров по поручениям' : 'Новая запись'),
       ...(view === 'orders' ? [node('p', {}, 'Локальная нумерация карточек. Печать доступна для внутреннего черновика.')] : []), form),
     field('Поиск по записям', search), results);
     showResults();

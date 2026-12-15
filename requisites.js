@@ -7,7 +7,7 @@
   const KEY = 'jarvis-requisites-v1';
   const $ = id => document.getElementById(id);
   const inp = { name: $('rName'), inn: $('rInn'), kpp: $('rKpp'), acc: $('rAcc'), bank: $('rBank'), bic: $('rBic'), corr: $('rCorr'),
-    bankInn: $('rBankInn'), bankKpp: $('rBankKpp'), purpose: $('rPurpose') };
+    bankInn: $('rBankInn'), bankKpp: $('rBankKpp'), purpose: $('rPurpose'), advocate: $('rAdvocate') };
   const DIGITS = ['inn', 'kpp', 'acc', 'bic', 'corr', 'bankInn', 'bankKpp'];
   const el = {
     dataView: $('reqDataView'), qrView: $('reqQrView'), checks: $('reqChecks'), preview: $('reqPreview'),
@@ -112,7 +112,100 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  function wrapLine(ctx, text, width) {
+    const lines = [];
+    let line = '';
+    for (const word of text.split(/\s+/)) {
+      const next = line ? line + ' ' + word : word;
+      if (ctx.measureText(next).width <= width) {
+        line = next;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = '';
+      for (const char of word) {
+        if (line && ctx.measureText(line + char).width > width) {
+          lines.push(line);
+          line = '';
+        }
+        line += char;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function composeRequisites() {
+    const [title, ...details] = text().split('\n');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const width = 1000, pad = 56, lineHeight = 42;
+    const font = '29px "Segoe UI", sans-serif';
+    ctx.font = font;
+    const lines = details.flatMap(detail => wrapLine(ctx, detail, width - 2 * pad));
+    canvas.width = width;
+    canvas.height = pad * 2 + 72 + lines.length * lineHeight;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#1c2233';
+    ctx.textBaseline = 'top';
+    ctx.font = 'bold 42px "Segoe UI", sans-serif';
+    ctx.fillText(title, pad, pad);
+    ctx.font = font;
+    lines.forEach((line, index) => ctx.fillText(line, pad, pad + 72 + index * lineHeight));
+    return canvas;
+  }
+
+  function encodeImage(canvas, type) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Image encoding failed')), type, 0.98);
+    });
+  }
+
+  function imagePdf(canvas, jpeg) {
+    const pageWidth = 595, pageHeight = 842, margin = 36;
+    const scale = Math.min((pageWidth - margin * 2) / canvas.width, (pageHeight - margin * 2) / canvas.height);
+    const width = Math.round(canvas.width * scale * 100) / 100;
+    const height = Math.round(canvas.height * scale * 100) / 100;
+    const x = (pageWidth - width) / 2;
+    const y = pageHeight - margin - height;
+    const commands = `q\n${width} 0 0 ${height} ${x} ${y} cm\n/Im0 Do\nQ\n`;
+
+    // Syntax below is ASCII. The JPEG stream is the only binary part.
+    const parts = ['%PDF-1.4\n'];
+    const offsets = [0];
+    let position = parts[0].length;
+    function object(...body) {
+      const header = `${offsets.length} 0 obj\n`;
+      const footer = '\nendobj\n';
+      offsets.push(position);
+      parts.push(header, ...body, footer);
+      position += header.length + footer.length + body.reduce((size, part) => size + (typeof part === 'string' ? part.length : part.size), 0);
+    }
+    object('<< /Type /Catalog /Pages 2 0 R >>');
+    object('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    object(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+    object(`<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.size} >>\nstream\n`, jpeg, '\nendstream');
+    object(`<< /Length ${commands.length} >>\nstream\n${commands}endstream`);
+    const entries = offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+    parts.push(`xref\n0 ${offsets.length}\n0000000000 65535 f \n${entries}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${position}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+
+  async function downloadImage(getCanvas, name, format) {
+    try {
+      const canvas = await getCanvas();
+      const jpeg = await encodeImage(canvas, 'image/jpeg');
+      download(format === 'pdf' ? imagePdf(canvas, jpeg) : jpeg, `${name}.${format}`);
+      toast(`Файл ${format.toUpperCase()} подготовлен к скачиванию`);
+    } catch (e) {
+      toast(`Не удалось скачать ${format.toUpperCase()}`);
+    }
+  }
+
   el.copy.addEventListener('click', async () => toast(await copyText(text()) ? 'Реквизиты скопированы — вставьте в сообщение (Ctrl+V)' : 'Не удалось скопировать'));
+  $('reqJpg').addEventListener('click', () => downloadImage(composeRequisites, 'Реквизиты для оплаты', 'jpg'));
+  $('reqPdf').addEventListener('click', () => downloadImage(composeRequisites, 'Реквизиты для оплаты', 'pdf'));
   el.download.addEventListener('click', () => { download(new Blob(['﻿' + text().replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }), 'Реквизиты для оплаты.txt'); toast('Файл сохранён в «Загрузки»'); });
   if (navigator.share) {
     el.share.hidden = false;
@@ -142,12 +235,15 @@
     const d = data;
     const missing = [!d.name && 'получатель', !(/^\d{20}$/.test(d.acc || '')) && 'расчётный счёт', !d.bank && 'банк',
       !(/^\d{9}$/.test(d.bic || '')) && 'БИК', !(/^\d{20}$/.test(d.corr || '')) && 'корр. счёт'].filter(Boolean);
-    const disabled = missing.length > 0;
-    [el.qrDownload, el.qrCopy, el.qrShare].forEach(b => { b.disabled = disabled; });
-    if (disabled) {
+    const actions = [el.qrDownload, $('qrPdf'), el.qrCopy, el.qrShare];
+    actions.forEach(button => { button.disabled = true; });
+    lastImage = null;
+    el.canvas.width = el.canvas.height = 10;
+    el.caption.textContent = '';
+    el.qRaw.textContent = '';
+    if (missing.length) {
       el.qMissing.hidden = false;
       el.qMissing.textContent = `Для QR-кода не хватает: ${missing.join(', ')}. Заполните во вкладке «Реквизиты».`;
-      el.canvas.width = el.canvas.height = 10; el.caption.textContent = ''; el.qRaw.textContent = ''; lastImage = null;
       return;
     }
     el.qMissing.hidden = true;
@@ -158,6 +254,7 @@
       window.QR.draw(el.canvas, qr, { scale: 8, border: 4 });
       el.caption.textContent = [g.sum ? `Сумма: ${rub(g.sum)} ₽` : 'Сумму доверитель введёт сам', clean(d.name)].join(' · ');
       lastImage = { qr, g };
+      actions.forEach(button => { button.disabled = false; });
     } catch (e) {
       el.qMissing.hidden = false; el.qMissing.textContent = 'Слишком длинные данные для QR-кода — сократите назначение платежа.';
     }
@@ -171,8 +268,7 @@
     const lines = [clean(data.name), g.sum ? `Сумма: ${rub(g.sum)} ₽` : 'Сумма — вводится при оплате', g.purpose ? `Назначение: ${g.purpose}` : '', 'Отсканируйте в приложении банка: «Оплата по QR»'].filter(Boolean);
     const c = document.createElement('canvas');
     const ctx0 = c.getContext('2d'); ctx0.font = '20px "Segoe UI", sans-serif';
-    const wrap = (s, max) => { const out = []; let cur = ''; for (const w of s.split(' ')) { const t = cur ? cur + ' ' + w : w; if (ctx0.measureText(t).width > max && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; };
-    const wrapped = lines.flatMap(s => wrap(s, W - pad * 2));
+    const wrapped = lines.flatMap(line => wrapLine(ctx0, line, W - pad * 2));
     c.width = W; c.height = qrPx + pad + wrapped.length * 30 + pad;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
@@ -183,17 +279,19 @@
     wrapped.forEach((s, i) => ctx.fillText(s, W / 2, qrPx + pad + i * 30));
     return c;
   }
-  const imageBlob = () => new Promise(res => composeImage().toBlob(res, 'image/png'));
+  const imageBlob = () => encodeImage(composeImage(), 'image/png');
 
-  el.qrDownload.addEventListener('click', async () => {
+  function downloadGeneratedQr(format) {
     if (!lastImage) return;
-    download(await imageBlob(), `QR для оплаты${lastImage.g.sum ? ' ' + rub(lastImage.g.sum) : ''}.png`);
-    toast('Картинка сохранена в «Загрузки» — её можно отправить в мессенджере');
-  });
+    const sum = lastImage.g.sum;
+    return downloadImage(composeImage, `QR для оплаты${sum ? ' ' + rub(sum) : ''}`, format);
+  }
+  el.qrDownload.addEventListener('click', () => downloadGeneratedQr('jpg'));
+  $('qrPdf').addEventListener('click', () => downloadGeneratedQr('pdf'));
   el.qrCopy.addEventListener('click', async () => {
     if (!lastImage) return;
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await imageBlob() })]); toast('QR-код скопирован — вставьте в сообщение (Ctrl+V)'); }
-    catch (e) { toast('Браузер не дал скопировать картинку — нажмите «Скачать картинку»'); }
+    catch (e) { toast('Браузер не дал скопировать картинку — нажмите «Скачать JPG»'); }
   });
   el.qrShare.addEventListener('click', async () => {
     if (!lastImage) return;
@@ -208,11 +306,11 @@
   el.qPurpose.addEventListener('input', renderQr);
 
   // ── Готовый QR-код из банка (картинка хранится вместе с реквизитами, data.bankQr) ──
-  const bq = { img: $('bqImg'), empty: $('bqEmpty'), file: $('bqFile'), download: $('bqDownload'), copy: $('bqCopy'), share: $('bqShare'), remove: $('bqRemove') };
+  const bq = { img: $('bqImg'), empty: $('bqEmpty'), file: $('bqFile'), download: $('bqDownload'), pdf: $('bqPdf'), copy: $('bqCopy'), share: $('bqShare'), remove: $('bqRemove') };
   function renderBankQr() {
     const has = !!data.bankQr;
     bq.img.hidden = !has; bq.empty.hidden = has; bq.remove.hidden = !has;
-    bq.download.disabled = !has; bq.copy.disabled = !has;
+    bq.download.disabled = !has; bq.pdf.disabled = !has; bq.copy.disabled = !has;
     if (has) bq.img.src = data.bankQr;
     bq.share.hidden = !has || !(navigator.canShare && (() => { try { return navigator.canShare({ files: [new File(['x'], 'x.png', { type: 'image/png' })] }); } catch (e) { return false; } })());
   }
@@ -223,17 +321,30 @@
     r.onload = () => { data.bankQr = r.result; save(); renderBankQr(); toast('QR-код из банка сохранён'); };
     r.readAsDataURL(blob);
   }
-  // Картинка банка → PNG (для буфера обмена и отправки нужен именно PNG)
-  const bankQrPng = () => new Promise((res, rej) => {
-    const im = new Image();
-    im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); c.toBlob(res, 'image/png'); };
-    im.onerror = rej; im.src = data.bankQr;
-  });
+  function composeBankQr() {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = im.naturalWidth;
+        canvas.height = im.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(im, 0, 0);
+        resolve(canvas);
+      };
+      im.onerror = reject;
+      im.src = data.bankQr;
+    });
+  }
+  const bankQrPng = async () => encodeImage(await composeBankQr(), 'image/png');
   bq.file.addEventListener('change', e => { const f = e.target.files[0]; if (f) setBankQrFromBlob(f); e.target.value = ''; });
-  bq.download.addEventListener('click', async () => { download(await bankQrPng(), 'QR для оплаты (банк).png'); toast('Картинка сохранена в «Загрузки»'); });
+  bq.download.addEventListener('click', () => downloadImage(composeBankQr, 'QR для оплаты (банк)', 'jpg'));
+  bq.pdf.addEventListener('click', () => downloadImage(composeBankQr, 'QR для оплаты (банк)', 'pdf'));
   bq.copy.addEventListener('click', async () => {
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await bankQrPng() })]); toast('QR-код скопирован — вставьте в сообщение (Ctrl+V)'); }
-    catch (e) { toast('Браузер не дал скопировать картинку — нажмите «Скачать»'); }
+    catch (e) { toast('Браузер не дал скопировать картинку — нажмите «Скачать JPG»'); }
   });
   bq.share.addEventListener('click', async () => {
     const file = new File([await bankQrPng()], 'QR для оплаты.png', { type: 'image/png' });

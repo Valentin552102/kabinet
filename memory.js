@@ -82,8 +82,9 @@
     const entryKey = row => row.id || JSON.stringify(row);
     if (!(backup.agreements?.items || []).every(row =>
       included(row.entries, currentById.get(row.id)?.entries, entryKey))) return false;
-    return ['requests','incoming','orders','important'].every(view =>
-      included(backup.practice?.[view], current.practice?.[view], id));
+    return ['requests','incoming','orders','important','orderBatches'].every(view =>
+      included(backup.practice?.[view], current.practice?.[view], id)) &&
+      Object.keys(backup.practice?.templates || {}).every(kind => current.practice?.templates?.[kind]);
   }
   async function resume() {
     const text = await contents(binding.handle);
